@@ -23,6 +23,8 @@ import {
   chat,
   type DBMessage,
   document,
+  generatedFile,
+  type GeneratedFileRow,
   message,
   type Suggestion,
   stream,
@@ -627,6 +629,127 @@ export async function getStreamIdsByChatId({ chatId }: { chatId: string }) {
     throw new ChatbotError(
       "bad_request:database",
       "Failed to get stream ids by chat id"
+    );
+  }
+}
+
+export async function insertGeneratedFile(data: {
+  userId: string;
+  chatId?: string;
+  runId: string;
+  filename: string;
+  mediaType: string;
+  size: number;
+  blobUrl: string;
+}): Promise<GeneratedFileRow> {
+  try {
+    const [row] = await db
+      .insert(generatedFile)
+      .values(data)
+      .returning()
+      .execute();
+    return row;
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to insert generated file"
+    );
+  }
+}
+
+export async function getGeneratedFileById(
+  id: string
+): Promise<GeneratedFileRow | null> {
+  try {
+    const [row] = await db
+      .select()
+      .from(generatedFile)
+      .where(eq(generatedFile.id, id))
+      .execute();
+    return row ?? null;
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to get generated file"
+    );
+  }
+}
+
+export async function getExpiredGeneratedFiles({
+  userId,
+  retentionDays,
+  retentionMaxFiles,
+}: {
+  userId: string;
+  retentionDays: number;
+  retentionMaxFiles: number;
+}): Promise<GeneratedFileRow[]> {
+  try {
+    const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+
+    const stale = await db
+      .select()
+      .from(generatedFile)
+      .where(
+        and(
+          eq(generatedFile.userId, userId),
+          lt(generatedFile.createdAt, cutoff)
+        )
+      )
+      .execute();
+
+    const ranked = await db
+      .select()
+      .from(generatedFile)
+      .where(eq(generatedFile.userId, userId))
+      .orderBy(desc(generatedFile.createdAt))
+      .execute();
+
+    const overflow = ranked.slice(retentionMaxFiles);
+
+    const combined = new Map<string, GeneratedFileRow>();
+    for (const row of [...stale, ...overflow]) {
+      combined.set(row.id, row);
+    }
+    return Array.from(combined.values());
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to get expired generated files"
+    );
+  }
+}
+
+export async function deleteGeneratedFilesByIds(
+  ids: string[]
+): Promise<void> {
+  if (ids.length === 0) { return; }
+  try {
+    await db
+      .delete(generatedFile)
+      .where(inArray(generatedFile.id, ids))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to delete generated files"
+    );
+  }
+}
+
+export async function getDistinctUserIdsWithGeneratedFiles(): Promise<
+  string[]
+> {
+  try {
+    const rows = await db
+      .selectDistinct({ userId: generatedFile.userId })
+      .from(generatedFile)
+      .execute();
+    return rows.map((r) => r.userId);
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to get user ids with generated files"
     );
   }
 }

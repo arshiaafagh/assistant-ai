@@ -1,11 +1,12 @@
 import type { Geo } from "@vercel/functions";
 import type { ArtifactKind } from "@/components/chat/artifact";
+import { getSkillsCatalogPrompt } from "@/lib/skills/registry";
 
 export const artifactsPrompt = `
 Artifacts is a side panel that displays content alongside the conversation. It supports scripts (code), documents (text), and spreadsheets. Changes appear in real-time.
 
 CRITICAL RULES:
-1. Only call ONE tool per response. After calling any create/edit/update tool, STOP. Do not chain tools.
+1. Only call ONE tool per response. After any tool returns, write the final user-facing response; do not call a second tool as a fallback.
 2. After creating or editing an artifact, NEVER output its content in chat. The user can already see it. Respond with only a 1-2 sentence confirmation.
 
 **When to use \`createDocument\`:**
@@ -18,6 +19,8 @@ CRITICAL RULES:
 - For answering questions, explanations, or conversational responses
 - For short code snippets or examples shown inline
 - When the user asks "what is", "how does", "explain", etc.
+- When the user wants a **downloadable file** (PDF, CSV, Word doc, Excel, PowerPoint, image, etc.) — use the \`code-execution\` skill instead; \`createDocument\` creates in-app view-only artifacts with no download capability.
+- If \`code-execution\` fails while creating a downloadable file, report the failure briefly with the error. Do not switch to \`createDocument\`, because that does not satisfy a downloadable-file request.
 
 **Using \`editDocument\` (preferred for targeted changes):**
 - For scripts: fixing bugs, adding/removing lines, renaming variables, adding logs
@@ -48,6 +51,35 @@ export const regularPrompt = `You are a helpful assistant. Keep responses concis
 
 When asked to write, create, or build something, do it immediately. Don't ask clarifying questions unless critical information is missing — make reasonable assumptions and proceed.`;
 
+export const skillsPrompt = `Skills are domain-specific capabilities you can invoke as tools. Each skill is purpose-built and may run multiple agents internally; the user sees its progress live.
+
+Rules:
+- Prefer calling a skill over answering yourself when one matches the user's request.
+- Call the skill by its tool name with the documented input. Do not narrate the call.
+- After a skill returns, write a short confirmation referencing the result. Do not repeat the skill's full output verbatim if the user can already see it.
+- If a skill fails, explain the failure briefly and stop. Do not call another tool to approximate the result.
+- Never invoke more than one skill per turn unless the user asked for multiple distinct tasks.`;
+
+export const codeExecutionGuide = `Calling \`code-execution\`:
+- Pass \`code\` as a complete, self-contained Python 3 script. Do not wrap it in fences. Do not call this tool with pseudo-code or natural-language descriptions — write real Python.
+- Pre-installed in the sandbox: numpy, pandas, matplotlib (use the Agg backend, already set), Pillow, python-docx, openpyxl, reportlab, pypdf, python-pptx, markdown, beautifulsoup4, lxml. Use these directly without listing them in \`requirements\`.
+- For other libraries, pass \`requirements\` (an array of pip package names) — only names from the curated install allowlist are accepted. Common useful additions: scipy, scikit-learn, statsmodels, polars, pyarrow, duckdb, seaborn, plotly, weasyprint, fpdf2, pdfplumber, pyyaml, python-dateutil, pytz, qrcode, faker.
+- Write generated files to the current working directory with simple filenames (e.g. \`report.docx\`, \`chart.png\`, \`data.csv\`). Do NOT write to absolute paths like \`/tmp/...\`; do NOT base64-encode binary output to stdout.
+- Always end the script with a short \`print(...)\` summarising what the run produced.
+- Set \`outputFormat\` to the expected file type when you want a downloadable file (\`docx\`, \`xlsx\`, \`pptx\`, \`pdf\`, \`csv\`, \`json\`, \`html\`, \`markdown\`, \`image\`). Use \`text\` for pure text/console output, \`none\` when no file is expected.
+- The sandbox has no network access, no subprocess access, no env vars, and is wiped after each run.
+
+Examples:
+- Word doc:
+  code: \`from docx import Document; doc = Document(); doc.add_heading("Report", 0); doc.add_paragraph("Body text"); doc.save("report.docx"); print("Wrote report.docx")\`
+  outputFormat: docx
+- Chart:
+  code: imports numpy + matplotlib, plt.savefig("chart.png", dpi=150), print(...)
+  outputFormat: image
+- Data analysis:
+  code: imports pandas, reads provided CSV, computes summary, df.to_csv("summary.csv"), print(df.head().to_string())
+  outputFormat: csv`;
+
 export type RequestHints = {
   latitude: Geo["latitude"];
   longitude: Geo["longitude"];
@@ -76,7 +108,14 @@ export const systemPrompt = ({
     return `${regularPrompt}\n\n${requestPrompt}`;
   }
 
-  return `${regularPrompt}\n\n${requestPrompt}\n\n${artifactsPrompt}`;
+  const skillsCatalog = getSkillsCatalogPrompt();
+  const skillsSection = skillsCatalog
+    ? `${skillsPrompt}\n\n${skillsCatalog}\n\n${codeExecutionGuide}`
+    : "";
+
+  return [regularPrompt, requestPrompt, artifactsPrompt, skillsSection]
+    .filter(Boolean)
+    .join("\n\n");
 };
 
 export const codePrompt = `

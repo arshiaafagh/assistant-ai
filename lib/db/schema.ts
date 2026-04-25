@@ -2,6 +2,7 @@ import type { InferSelectModel } from "drizzle-orm";
 import {
   boolean,
   foreignKey,
+  integer,
   json,
   pgTable,
   primaryKey,
@@ -134,3 +135,19 @@ export const stream = pgTable(
 );
 
 export type Stream = InferSelectModel<typeof stream>;
+
+export const generatedFile = pgTable("GeneratedFile", {
+  id: uuid("id").primaryKey().notNull().defaultRandom(),
+  userId: uuid("userId")
+    .notNull()
+    .references(() => user.id),
+  chatId: uuid("chatId").references(() => chat.id),
+  runId: text("runId").notNull(),
+  filename: text("filename").notNull(),
+  mediaType: text("mediaType").notNull(),
+  size: integer("size").notNull(),
+  blobUrl: text("blobUrl").notNull(),
+  createdAt: timestamp("createdAt").notNull().defaultNow(),
+});
+
+export type GeneratedFileRow = InferSelectModel<typeof generatedFile>;

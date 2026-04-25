@@ -1,6 +1,7 @@
 "use client";
 import type { UseChatHelpers } from "@ai-sdk/react";
 import type { Vote } from "@/lib/db/schema";
+import { isSkillId } from "@/lib/skills/manifest";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
 import { MessageContent, MessageResponse } from "../ai-elements/message";
@@ -19,6 +20,7 @@ import { SparklesIcon } from "./icons";
 import { MessageActions } from "./message-actions";
 import { MessageReasoning } from "./message-reasoning";
 import { PreviewAttachment } from "./preview-attachment";
+import { SkillRun } from "./skill-run";
 import { Weather } from "./weather";
 
 const PurePreviewMessage = ({
@@ -126,6 +128,30 @@ const PurePreviewMessage = ({
           <MessageResponse>{sanitizeText(part.text)}</MessageResponse>
         </MessageContent>
       );
+    }
+
+    if (type === "dynamic-tool") {
+      const dynPart = part as {
+        toolName: string;
+        toolCallId: string;
+        state: string;
+        input?: unknown;
+        output?: unknown;
+        errorText?: string;
+      };
+      if (isSkillId(dynPart.toolName)) {
+        return (
+          <SkillRun
+            errorText={dynPart.errorText}
+            key={dynPart.toolCallId}
+            result={dynPart.output}
+            runId={dynPart.toolCallId}
+            skillId={dynPart.toolName}
+            toolState={dynPart.state}
+          />
+        );
+      }
+      return null;
     }
 
     if (type === "tool-getWeather") {

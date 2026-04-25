@@ -7,10 +7,12 @@ import { initialArtifactData, useArtifact } from "@/hooks/use-artifact";
 import { artifactDefinitions } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
 import { getChatHistoryPaginationKey } from "./sidebar-history";
+import { useSkillRuns } from "./skill-runs-provider";
 
 export function DataStreamHandler() {
   const { dataStream, setDataStream } = useDataStream();
   const { mutate } = useSWRConfig();
+  const { ingest: ingestSkillEvent } = useSkillRuns();
 
   const { artifact, setArtifact, setMetadata } = useArtifact();
 
@@ -25,6 +27,14 @@ export function DataStreamHandler() {
     for (const delta of newDeltas) {
       if (delta.type === "data-chat-title") {
         mutate(unstable_serialize(getChatHistoryPaginationKey));
+        continue;
+      }
+
+      if (delta.type === "data-skill-progress") {
+        const runId = (delta as { id?: string }).id ?? "";
+        if (runId) {
+          ingestSkillEvent(delta.data, runId);
+        }
         continue;
       }
       const artifactDefinition = artifactDefinitions.find(
@@ -85,7 +95,15 @@ export function DataStreamHandler() {
         }
       });
     }
-  }, [dataStream, setArtifact, setMetadata, artifact, setDataStream, mutate]);
+  }, [
+    dataStream,
+    setArtifact,
+    setMetadata,
+    artifact,
+    setDataStream,
+    mutate,
+    ingestSkillEvent,
+  ]);
 
   return null;
 }
