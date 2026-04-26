@@ -154,6 +154,28 @@ const PurePreviewMessage = ({
       return null;
     }
 
+    if (type.startsWith("tool-")) {
+      const skillId = type.slice("tool-".length);
+      if (isSkillId(skillId)) {
+        const skillPart = part as {
+          toolCallId: string;
+          state: string;
+          output?: unknown;
+          errorText?: string;
+        };
+        return (
+          <SkillRun
+            errorText={skillPart.errorText}
+            key={skillPart.toolCallId}
+            result={skillPart.output}
+            runId={skillPart.toolCallId}
+            skillId={skillId}
+            toolState={skillPart.state}
+          />
+        );
+      }
+    }
+
     if (type === "tool-getWeather") {
       const { toolCallId, state } = part;
       const approvalId = (part as { approval?: { id: string } }).approval?.id;

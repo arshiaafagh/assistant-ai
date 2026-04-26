@@ -37,19 +37,49 @@ const outputFormats: [
   "none",
 ];
 
-const PRE_INSTALLED_NAMES = PREINSTALLED_PYTHON_PACKAGES.map((p) => p.name).join(
-  ", "
-);
+// Pip distribution name → Python import name. Surfaced to the model so it
+// writes correct imports the first time (e.g. python-docx is `import docx`,
+// Pillow is `from PIL import ...`). Keep in sync with sandbox-runner.ts.
+const PREINSTALLED_IMPORT_NAMES: Record<string, string> = {
+  numpy: "numpy",
+  pandas: "pandas",
+  matplotlib: "matplotlib",
+  Pillow: "PIL",
+  "python-docx": "docx",
+  openpyxl: "openpyxl",
+  reportlab: "reportlab",
+  pypdf: "pypdf",
+  "python-pptx": "pptx",
+  markdown: "markdown",
+  beautifulsoup4: "bs4",
+  lxml: "lxml",
+};
 
-const TOOL_DESCRIPTION = `Run Python 3 in an isolated sandbox to compute results, transform data, or produce downloadable files. The sandbox has no network access; any imports beyond the Python stdlib must come from the pre-installed catalog or the validated 'requirements' allowlist. File outputs (.docx, .xlsx, .pptx, .pdf, .csv, .json, .html, .md, .png, .svg, .txt, .zip, .xlsx, etc.) are uploaded to durable blob storage and returned as authenticated download URLs.
+const PREINSTALLED_CATALOG_LINES = PREINSTALLED_PYTHON_PACKAGES.map(
+  (p) =>
+    `- ${p.name} (\`import ${PREINSTALLED_IMPORT_NAMES[p.name] ?? p.name}\`) — ${p.reason}`
+).join("\n");
 
-Pre-installed Python packages: ${PRE_INSTALLED_NAMES}.
+const TOOL_DESCRIPTION = `Run Python 3 in an isolated sandbox to compute results, transform data, or produce downloadable files. Always pick a path the sandbox already supports and run the script ONCE; if it fails, report the failure rather than retrying with a variant.
+
+Library policy:
+- Simple Word/PDF/text/JSON/HTML outputs — prefer the zero-dependency helpers documented below; call them directly as globals.
+- Pre-installed packages — use these directly with the import names below. No need to list them in \`requirements\`:
+${PREINSTALLED_CATALOG_LINES}
+- On-demand packages — pass \`requirements: ["scipy", ...]\` from the curated install allowlist. Unknown / typo-squat names abort the run before install.
+- Anything outside both lists — code around it using stdlib + the pre-installed set. Do not invent helpers, and do not request packages that aren't on the allowlist.
 
 Sandbox rules:
-- The current working directory is writable; write generated files there with simple filenames (e.g. "report.docx", not absolute paths).
-- Network, subprocess, env access, and stdin are blocked.
-- Always print a short stdout summary of what was created.
-- For lightweight outputs without third-party deps, helpers from 'assistant_runtime' work everywhere: from assistant_runtime import create_word_docx, create_text_pdf, write_text_file, write_json_file, write_binary_file, create_html_file.
+- Network, subprocess, env access, and stdin are blocked at runtime; install access is only available before user code starts.
+- Write generated files to the current working directory with simple filenames (e.g. "report.docx", "chart.png"). Files saved anywhere else are still captured into outputs/ via a redirector, but stick to relative names.
+- Always end the script with a short \`print(...)\` summarising what was created.
+- For zero-dependency outputs the runtime exposes helpers (signatures are exact):
+  - \`create_word_docx(filename: str, text: str, *, title: str = "Document", centered: bool = True) -> str\`
+  - \`create_text_pdf(filename: str, title: str, body: str) -> str\`
+  - \`create_html_file(filename: str, title: str, body_html: str) -> str\`
+  - \`write_text_file(filename: str, content: str) -> str\`
+  - \`write_json_file(filename: str, data) -> str\`
+  - \`write_binary_file(filename: str, data: bytes) -> str\`
 
 When to use: any time the user asks for a downloadable / generated file (Word doc, Excel, PowerPoint, PDF, CSV, chart, image), data analysis on uploaded or sample data, calculations, or transformations that benefit from running real Python.`;
 
@@ -115,7 +145,9 @@ export const codeExecutionSkill: Skill<
       throw new Error(
         `Refused to install unsafe / unknown packages: ${rejectedRequirements
           .map((r) => `${r.name} (${r.reason})`)
-          .join("; ")}. Choose from the install allowlist or use the pre-installed set.`
+          .join(
+            "; "
+          )}. Choose from the install allowlist or use the pre-installed set.`
       );
     }
 
@@ -134,7 +166,8 @@ export const codeExecutionSkill: Skill<
           id: "execute",
           title: "Run Python",
           detail:
-            summary ?? (outputFormat ? `Producing ${outputFormat}` : "Executing"),
+            summary ??
+            (outputFormat ? `Producing ${outputFormat}` : "Executing"),
         },
         async () =>
           getCodeRunner()({
@@ -154,8 +187,14 @@ export const codeExecutionSkill: Skill<
           execution.stderr || execution.stdout,
           1500
         );
+        const installNote =
+          execution.installFailures.length > 0
+            ? ` Install failures during this run: ${execution.installFailures
+                .map((f) => `${f.name} (${f.reason})`)
+                .join("; ")}.`
+            : "";
         throw new Error(
-          `Python execution failed (exit ${execution.exitCode}). ${detail}`
+          `Python execution failed (exit ${execution.exitCode}). ${detail}${installNote}`
         );
       }
       if (
@@ -177,12 +216,20 @@ export const codeExecutionSkill: Skill<
               ? `${execution.files.length} file(s) within size limits`
               : "No files",
         },
-        async () =>
-          storeGeneratedFiles({
-            files: execution.files,
-            userId,
-            runId: ctx.runId,
-          })
+        async () => {
+          try {
+            return await storeGeneratedFiles({
+              files: execution.files,
+              userId,
+              runId: ctx.runId,
+            });
+          } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            throw new Error(
+              `Generated files were produced but could not be stored: ${reason}. Check that the GeneratedFile table exists in the database (run 'pnpm db:migrate') and that BLOB_READ_WRITE_TOKEN is set if blob storage is enabled.`
+            );
+          }
+        }
       );
 
       const missingUrls = stored.some((file) => !file.downloadUrl);

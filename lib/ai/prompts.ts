@@ -61,17 +61,21 @@ Rules:
 - Never invoke more than one skill per turn unless the user asked for multiple distinct tasks.`;
 
 export const codeExecutionGuide = `Calling \`code-execution\`:
-- Pass \`code\` as a complete, self-contained Python 3 script. Do not wrap it in fences. Do not call this tool with pseudo-code or natural-language descriptions — write real Python.
-- Pre-installed in the sandbox: numpy, pandas, matplotlib (use the Agg backend, already set), Pillow, python-docx, openpyxl, reportlab, pypdf, python-pptx, markdown, beautifulsoup4, lxml. Use these directly without listing them in \`requirements\`.
-- For other libraries, pass \`requirements\` (an array of pip package names) — only names from the curated install allowlist are accepted. Common useful additions: scipy, scikit-learn, statsmodels, polars, pyarrow, duckdb, seaborn, plotly, weasyprint, fpdf2, pdfplumber, pyyaml, python-dateutil, pytz, qrcode, faker.
-- Write generated files to the current working directory with simple filenames (e.g. \`report.docx\`, \`chart.png\`, \`data.csv\`). Do NOT write to absolute paths like \`/tmp/...\`; do NOT base64-encode binary output to stdout.
+- Pass \`code\` as a complete, self-contained Python 3 script. Do not wrap it in fences, do not pass pseudo-code, do not pass natural-language descriptions — write real, runnable Python.
+- Decide on the library plan BEFORE writing the script:
+  1. For simple Word/PDF/text/JSON/HTML outputs, prefer the documented zero-dependency helpers such as \`create_word_docx(...)\`; call them directly as globals.
+  2. If the task needs richer processing, use the **pre-installed set** directly. Import names: numpy, pandas, matplotlib (Agg backend already set), \`from PIL import ...\`, \`from docx import ...\` (python-docx), openpyxl, reportlab, pypdf, \`from pptx import ...\` (python-pptx), markdown, \`from bs4 import ...\` (beautifulsoup4), lxml.
+  3. Else if a needed library is on the **curated install allowlist** (scipy, scikit-learn, statsmodels, polars, pyarrow, duckdb, seaborn, plotly, weasyprint, fpdf2, pdfplumber, pyyaml, python-dateutil, pytz, qrcode, faker, etc.), pass \`requirements: ["..."]\` to install it before running.
+  4. Else solve the task with stdlib + the pre-installed set. Do not invent imports, do not pass packages outside the allowlist (the run will abort), and do not call helpers you have not seen documented in the tool description.
+- Write generated files to the current working directory with simple filenames (\`report.docx\`, \`chart.png\`, \`data.csv\`). Do NOT base64-encode binary output to stdout.
 - Always end the script with a short \`print(...)\` summarising what the run produced.
-- Set \`outputFormat\` to the expected file type when you want a downloadable file (\`docx\`, \`xlsx\`, \`pptx\`, \`pdf\`, \`csv\`, \`json\`, \`html\`, \`markdown\`, \`image\`). Use \`text\` for pure text/console output, \`none\` when no file is expected.
+- Set \`outputFormat\` to the expected file type when a download is wanted (\`docx\`, \`xlsx\`, \`pptx\`, \`pdf\`, \`csv\`, \`json\`, \`html\`, \`markdown\`, \`image\`). Use \`text\` for pure stdout-only output, \`none\` when no file is expected.
 - The sandbox has no network access, no subprocess access, no env vars, and is wiped after each run.
+- **One shot.** Call the tool exactly once. If it fails, surface the error to the user in 1-2 sentences and stop. Do not call it again with a tweaked script in the same turn.
 
 Examples:
 - Word doc:
-  code: \`from docx import Document; doc = Document(); doc.add_heading("Report", 0); doc.add_paragraph("Body text"); doc.save("report.docx"); print("Wrote report.docx")\`
+  code: \`filename = create_word_docx("hi.docx", "hi", title="Document", centered=True)\\nprint(f"Wrote {filename}")\`
   outputFormat: docx
 - Chart:
   code: imports numpy + matplotlib, plt.savefig("chart.png", dpi=150), print(...)

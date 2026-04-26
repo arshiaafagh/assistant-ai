@@ -13,6 +13,12 @@ import { PYTHON_BOOTSTRAP, PYTHON_RUNTIME } from "./python-runner";
 
 const WORK_DIR = "/tmp/assistant_run";
 const PIP_CACHE_DIR = "/tmp/assistant_pip_cache";
+// Packages are installed here (with `pip install --target`) and the user run
+// loads them via PYTHONPATH. This sidesteps Vercel Sandbox's default pip
+// behaviour, which lands wheels in a user-site location that PYTHONNOUSERSITE
+// would hide. Using an explicit dir is deterministic and makes the verify
+// step's "is this importable?" check straightforward.
+const PACKAGES_DIR = "/tmp/assistant_packages";
 
 // PyPI hosts the sandbox is allowed to reach during the install phase. The
 // network policy is flipped back to "deny-all" before the user's code runs,
@@ -23,6 +29,28 @@ const PYPI_DOMAINS = [
   "files.pythonhosted.org",
   "*.pythonhosted.org",
 ];
+
+// Mapping from PyPI distribution name to the import name used by Python. The
+// import-name view is what the model and the verify step actually care about
+// — pip-name "python-docx" is "import docx" at runtime, etc.
+const IMPORT_NAME_BY_PIP_NAME: Record<string, string> = {
+  numpy: "numpy",
+  pandas: "pandas",
+  matplotlib: "matplotlib",
+  Pillow: "PIL",
+  "python-docx": "docx",
+  openpyxl: "openpyxl",
+  reportlab: "reportlab",
+  pypdf: "pypdf",
+  "python-pptx": "pptx",
+  markdown: "markdown",
+  beautifulsoup4: "bs4",
+  lxml: "lxml",
+};
+
+function importNameFor(pipName: string): string {
+  return IMPORT_NAME_BY_PIP_NAME[pipName] ?? pipName.replace(/-/g, "_");
+}
 
 class CappedWritable extends Writable {
   private readonly _chunks: Buffer[] = [];
@@ -75,6 +103,10 @@ async function pipInstall(
       "--disable-pip-version-check",
       "--no-warn-script-location",
       "--no-input",
+      "--no-user",
+      "--target",
+      PACKAGES_DIR,
+      "--upgrade",
       "--cache-dir",
       PIP_CACHE_DIR,
       ...specs,
@@ -84,6 +116,9 @@ async function pipInstall(
       PIP_DISABLE_PIP_VERSION_CHECK: "1",
       PIP_NO_INPUT: "1",
       PIP_CACHE_DIR,
+      // `--target` + `PYTHONUSERBASE` together prevent pip from defaulting
+      // to user-site under any circumstance.
+      PYTHONUSERBASE: "/dev/null",
     },
     stdout,
     stderr,
@@ -95,6 +130,65 @@ async function pipInstall(
     stdout: stdout.text(),
     stderr: stderr.text(),
   };
+}
+
+// Verifies that the import names corresponding to `pipNames` actually resolve
+// from the packages directory. This catches the case where pip exits 0 but a
+// wheel didn't land where the user run will look for it (the bug that made
+// `from docx import Document` fail despite python-docx being on the install
+// list). Returns the list of pip names whose import is broken.
+async function verifyImports(
+  sandbox: Sandbox,
+  pipNames: string[],
+  signal: AbortSignal
+): Promise<string[]> {
+  if (pipNames.length === 0) {
+    return [];
+  }
+
+  const importNames = pipNames.map((name) => [name, importNameFor(name)]);
+  const probe = `
+import importlib, json, sys
+sys.path.insert(0, ${JSON.stringify(PACKAGES_DIR)})
+broken = []
+for pip_name, import_name in ${JSON.stringify(importNames)}:
+    try:
+        importlib.import_module(import_name)
+    except Exception as exc:
+        broken.append({"pip": pip_name, "error": f"{type(exc).__name__}: {exc}"})
+print(json.dumps(broken))
+`;
+
+  const stdout = new CappedWritable(16 * 1024);
+  const stderr = new CappedWritable(16 * 1024);
+  const result = await sandbox.runCommand({
+    cmd: "python3",
+    args: ["-I", "-c", probe],
+    cwd: WORK_DIR,
+    env: {
+      PYTHONPATH: PACKAGES_DIR,
+      PYTHONNOUSERSITE: "1",
+      PYTHONDONTWRITEBYTECODE: "1",
+    },
+    stdout,
+    stderr,
+    signal,
+  });
+
+  if (result.exitCode !== 0) {
+    return pipNames;
+  }
+
+  const raw = stdout.text().trim();
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw) as { pip: string; error: string }[];
+    return parsed.map((entry) => entry.pip);
+  } catch {
+    return pipNames;
+  }
 }
 
 export async function runPythonInVercelSandbox({
@@ -127,9 +221,15 @@ export async function runPythonInVercelSandbox({
   let installed: string[] = [];
   const installFailures: { name: string; reason: string }[] = [];
 
+  const baseNames = PREINSTALLED_PYTHON_PACKAGES.map((p) => p.name);
+  const extraNames = requirements.filter(
+    (name) => !PREINSTALLED_PYTHON_PACKAGES.some((p) => p.name === name)
+  );
+
   try {
     await sandbox.fs.mkdir(`${WORK_DIR}/outputs`, { recursive: true });
     await sandbox.fs.mkdir(PIP_CACHE_DIR, { recursive: true });
+    await sandbox.fs.mkdir(PACKAGES_DIR, { recursive: true });
 
     await Promise.all([
       sandbox.fs.writeFile(`${WORK_DIR}/assistant_runtime.py`, PYTHON_RUNTIME),
@@ -140,9 +240,7 @@ export async function runPythonInVercelSandbox({
     const baseSpecs = PREINSTALLED_PYTHON_PACKAGES.map((p) =>
       pipSpec(p.name, p.pin)
     );
-    const extraSpecs = requirements
-      .filter((name) => !PREINSTALLED_PYTHON_PACKAGES.some((p) => p.name === name))
-      .map((name) => pipSpec(name));
+    const extraSpecs = extraNames.map((name) => pipSpec(name));
 
     // One pip invocation for everything keeps the resolver fast and
     // deterministic. If it fails, we fall back to per-package installs so
@@ -186,6 +284,33 @@ export async function runPythonInVercelSandbox({
         }
       }
     }
+
+    // Sanity-check imports. Catches the "pip exit 0 but module not visible"
+    // mode that produced ModuleNotFoundError at runtime. If a base package
+    // can't be imported, we fail the whole run with a clear message — the
+    // sandbox is then unusable for what the user asked for.
+    const installedExtraNames = installed
+      .filter((spec) => !baseSpecs.includes(spec))
+      .map((spec) => spec.split("==")[0]);
+    const broken = await verifyImports(
+      sandbox,
+      [...baseNames, ...installedExtraNames],
+      installController.signal
+    );
+    const brokenBase = broken.filter((name) => baseNames.includes(name));
+    if (brokenBase.length > 0) {
+      throw new Error(
+        `Pre-installed packages did not become importable after install: ${brokenBase.join(", ")}. The sandbox runtime may be misconfigured.`
+      );
+    }
+    for (const brokenExtra of broken.filter(
+      (name) => !baseNames.includes(name)
+    )) {
+      installFailures.push({
+        name: brokenExtra,
+        reason: "installed but not importable",
+      });
+    }
   } catch (err) {
     clearTimeout(installTimer);
     await sandbox.stop().catch(() => undefined);
@@ -216,12 +341,18 @@ export async function runPythonInVercelSandbox({
     try {
       const result = await sandbox.runCommand({
         cmd: "python3",
-        args: ["-I", "__runner__.py"],
+        // `-I` already implies isolated mode (no PYTHONPATH lookup), so we
+        // drop it here in favour of explicit PYTHONPATH=PACKAGES_DIR.
+        args: ["__runner__.py"],
         cwd: WORK_DIR,
         env: {
           MPLBACKEND: "Agg",
+          PYTHONPATH: PACKAGES_DIR,
+          ASSISTANT_PACKAGES_DIR: PACKAGES_DIR,
           PYTHONNOUSERSITE: "1",
           PYTHONDONTWRITEBYTECODE: "1",
+          PYTHONUSERBASE: "/dev/null",
+          HOME: WORK_DIR,
         },
         stdout: stdoutWriter,
         stderr: stderrWriter,

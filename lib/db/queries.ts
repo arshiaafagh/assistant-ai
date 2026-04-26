@@ -649,7 +649,16 @@ export async function insertGeneratedFile(data: {
       .returning()
       .execute();
     return row;
-  } catch (_error) {
+  } catch (error) {
+    // Log the underlying postgres error so missing-table / FK / type errors
+    // are debuggable in dev. The user-facing ChatbotError keeps the wire
+    // format compatible with the existing client error mapping.
+    console.error("insertGeneratedFile failed", {
+      userId: data.userId,
+      runId: data.runId,
+      filename: data.filename,
+      error: error instanceof Error ? error.message : String(error),
+    });
     throw new ChatbotError(
       "bad_request:database",
       "Failed to insert generated file"

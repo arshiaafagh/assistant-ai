@@ -1,5 +1,7 @@
 import "server-only";
 
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { put } from "@vercel/blob";
 import {
   deleteGeneratedFilesByIds,
@@ -19,8 +21,18 @@ export type StoredGeneratedFile = {
   downloadPath: string;
 };
 
+const LOCAL_GENERATED_FILE_PREFIX = "local-generated-file:";
+const LOCAL_GENERATED_FILES_DIR = ".generated-files";
+
 function blobEnabled() {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  const token = process.env.BLOB_READ_WRITE_TOKEN;
+  if (!token) {
+    return false;
+  }
+  // Treat obvious placeholder values ("****", "changeme", etc.) the same as
+  // "unconfigured" so local dev with a stub .env.local falls back to the
+  // local file store instead of trying to call the Vercel Blob API with junk.
+  return /^vercel_blob_(rw|r)_[A-Za-z0-9_-]+$/.test(token);
 }
 
 function safeSegment(value: string) {
@@ -56,6 +68,85 @@ function buildDownloadUrls(rowId: string): {
   };
 }
 
+function localBlobUrlForPath(relativePath: string) {
+  return `${LOCAL_GENERATED_FILE_PREFIX}${relativePath}`;
+}
+
+export function resolveLocalGeneratedFilePath(blobUrl: string): string | null {
+  if (!blobUrl.startsWith(LOCAL_GENERATED_FILE_PREFIX)) {
+    return null;
+  }
+
+  const relativePath = blobUrl.slice(LOCAL_GENERATED_FILE_PREFIX.length);
+  if (!relativePath) {
+    return null;
+  }
+
+  const basePath = resolve(process.cwd(), LOCAL_GENERATED_FILES_DIR);
+  const filePath = resolve(basePath, relativePath);
+  const pathFromBase = relative(basePath, filePath);
+  if (
+    !pathFromBase ||
+    pathFromBase.startsWith("..") ||
+    isAbsolute(pathFromBase)
+  ) {
+    return null;
+  }
+
+  return filePath;
+}
+
+async function storeGeneratedFilesLocally({
+  files,
+  userId,
+  chatId,
+  runId,
+}: {
+  files: PythonExecutionResult["files"];
+  userId: string;
+  chatId?: string;
+  runId: string;
+}): Promise<StoredGeneratedFile[]> {
+  const stored: StoredGeneratedFile[] = [];
+  const userPrefix = safeSegment(userId);
+  const runPrefix = safeSegment(runId);
+
+  for (const file of files) {
+    const relativePath = [userPrefix, runPrefix, safeSegment(file.filename)].join(
+      "/"
+    );
+    const filePath = resolve(
+      process.cwd(),
+      LOCAL_GENERATED_FILES_DIR,
+      relativePath
+    );
+    await mkdir(dirname(filePath), { recursive: true });
+    await writeFile(filePath, file.data);
+
+    const row = await insertGeneratedFile({
+      userId,
+      chatId,
+      runId,
+      filename: file.filename,
+      mediaType: file.mediaType,
+      size: file.size,
+      blobUrl: localBlobUrlForPath(relativePath),
+    });
+
+    const { downloadPath, downloadUrl } = buildDownloadUrls(row.id);
+    stored.push({
+      id: row.id,
+      filename: file.filename,
+      mediaType: file.mediaType,
+      size: file.size,
+      downloadUrl,
+      downloadPath,
+    });
+  }
+
+  return stored;
+}
+
 export async function storeGeneratedFiles({
   files,
   userId,
@@ -68,6 +159,10 @@ export async function storeGeneratedFiles({
   runId: string;
 }): Promise<StoredGeneratedFile[]> {
   if (!blobEnabled()) {
+    if (process.env.NODE_ENV !== "production") {
+      return storeGeneratedFilesLocally({ files, userId, chatId, runId });
+    }
+
     return files.map((file) => {
       const id = crypto.randomUUID();
       return {

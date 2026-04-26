@@ -54,8 +54,13 @@ import zipfile
 
 OUTPUT_DIR = pathlib.Path.cwd() / "outputs"
 OUTPUT_DIR.mkdir(exist_ok=True)
+CWD = pathlib.Path.cwd().resolve()
 
 _STRICT_IMPORTS = os.environ.get("ASSISTANT_STRICT_IMPORTS") == "1"
+_PACKAGE_ROOT = os.environ.get("ASSISTANT_PACKAGES_DIR")
+_READ_ROOTS = [CWD, OUTPUT_DIR.resolve()]
+if _PACKAGE_ROOT:
+    _READ_ROOTS.append(pathlib.Path(_PACKAGE_ROOT).resolve())
 
 _real_open = builtins.open
 _real_import = builtins.__import__
@@ -110,13 +115,18 @@ def _resolve_output_path(filename: str) -> pathlib.Path:
         raise ValueError("Output path must stay inside the outputs directory")
     return target
 
-def _is_inside_outputs(target: pathlib.Path) -> bool:
+def _is_inside(target: pathlib.Path, root: pathlib.Path) -> bool:
     try:
         target = target.resolve()
     except OSError:
         return False
-    outputs = OUTPUT_DIR.resolve()
-    return target == outputs or outputs in target.parents
+    return target == root or root in target.parents
+
+def _is_inside_outputs(target: pathlib.Path) -> bool:
+    return _is_inside(target, OUTPUT_DIR.resolve())
+
+def _is_allowed_absolute_read(target: pathlib.Path) -> bool:
+    return any(_is_inside(target, root) for root in _READ_ROOTS)
 
 def safe_open(file, mode="r", *args, **kwargs):
     raw = file
@@ -140,9 +150,10 @@ def safe_open(file, mode="r", *args, **kwargs):
 
     # Reads: allow anything inside the working directory tree (so loading
     # data files the user code generates earlier in the run works), reject
-    # explicit traversal.
+    # explicit traversal. Sandbox package roots are also readable so document
+    # libraries can load their bundled templates.
     if target.is_absolute():
-        if _is_inside_outputs(target):
+        if _is_allowed_absolute_read(target):
             return _real_open(target, mode, *args, **kwargs)
         # Reading from /tmp etc. would let user code exfiltrate sandbox state.
         raise PermissionError(f"Reading absolute path '{raw}' is not allowed.")
@@ -153,6 +164,8 @@ def safe_open(file, mode="r", *args, **kwargs):
 def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
     if not _STRICT_IMPORTS:
         return _real_import(name, globals, locals, fromlist, level)
+    if level > 0:
+        return _real_import(name, globals, locals, fromlist, level)
     root = name.split(".", 1)[0]
     if root not in _allowed_modules and name not in _allowed_modules:
         raise ImportError(
@@ -162,12 +175,15 @@ def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
         )
     return _real_import(name, globals, locals, fromlist, level)
 
+# Import runtime dependencies before enabling the strict import guard.
+import subprocess as _subprocess  # noqa: E402
+import json  # noqa: E402
+
 builtins.open = safe_open
 builtins.input = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("input() is disabled"))
 builtins.__import__ = guarded_import
 
 # Lock down a couple of known foot-guns even in the relaxed sandbox.
-import subprocess as _subprocess  # noqa: E402
 
 def _blocked_subprocess(*_args, **_kwargs):
     raise PermissionError("subprocess execution is disabled in the sandbox")
@@ -181,8 +197,6 @@ _subprocess.check_output = _blocked_subprocess  # type: ignore[assignment]
 # Force matplotlib to a headless backend before user code imports it. If
 # matplotlib is not installed, the env var is harmless.
 os.environ.setdefault("MPLBACKEND", "Agg")
-
-import json  # noqa: E402
 
 def write_text_file(filename: str, content: str) -> str:
     path = _resolve_output_path(filename)
@@ -291,12 +305,22 @@ def create_word_docx(filename: str, text: str, *, title: str = "Document", cente
         docx.writestr("docProps/core.xml", core_xml)
         docx.writestr("docProps/app.xml", app_xml)
     return path.name
+
+_EXPOSED_HELPERS = {
+    "write_text_file": write_text_file,
+    "write_json_file": write_json_file,
+    "write_binary_file": write_binary_file,
+    "create_text_pdf": create_text_pdf,
+    "create_html_file": create_html_file,
+    "create_word_docx": create_word_docx,
+}
+for _helper_name, _helper in _EXPOSED_HELPERS.items():
+    setattr(builtins, _helper_name, _helper)
 `;
 
 export const PYTHON_BOOTSTRAP = `
 import pathlib
 import resource
-import runpy
 import sys
 
 resource.setrlimit(resource.RLIMIT_CPU, (45, 45))
@@ -308,7 +332,8 @@ except (ValueError, OSError):
 
 sys.path.insert(0, str(pathlib.Path.cwd()))
 import assistant_runtime  # noqa: F401
-runpy.run_path("user_code.py", run_name="__main__")
+source = pathlib.Path("user_code.py").read_text(encoding="utf-8")
+exec(compile(source, "user_code.py", "exec"), {"__name__": "__main__", "__file__": "user_code.py"})
 `;
 
 function mediaTypeFor(filename: string): string {

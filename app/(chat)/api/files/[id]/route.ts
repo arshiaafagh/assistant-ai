@@ -1,5 +1,7 @@
+import { readFile } from "node:fs/promises";
 import { auth } from "@/app/(auth)/auth";
 import { getGeneratedFileById } from "@/lib/db/queries";
+import { resolveLocalGeneratedFilePath } from "@/lib/skills/code-execution/blob-storage";
 
 export async function GET(
   _request: Request,
@@ -22,6 +24,28 @@ export async function GET(
 
   if (row.userId !== session.user.id) {
     return new Response("Forbidden", { status: 403 });
+  }
+
+  const localFilePath =
+    process.env.NODE_ENV !== "production"
+      ? resolveLocalGeneratedFilePath(row.blobUrl)
+      : null;
+  if (localFilePath) {
+    const data = await readFile(localFilePath).catch(() => null);
+    if (!data) {
+      return new Response("File unavailable", { status: 404 });
+    }
+
+    const safeFilename = row.filename.replace(/[^\w.-]/gu, "_");
+    return new Response(data, {
+      status: 200,
+      headers: {
+        "Content-Type": row.mediaType,
+        "Content-Length": String(row.size),
+        "Content-Disposition": `attachment; filename="${safeFilename}"`,
+        "Cache-Control": "private, no-store",
+      },
+    });
   }
 
   const upstream = await fetch(row.blobUrl);

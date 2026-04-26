@@ -4,14 +4,39 @@ import { createClient } from "redis";
 import { CODE_EXECUTION_LIMITS } from "./config";
 
 let client: ReturnType<typeof createClient> | null = null;
+let clientInitFailed = false;
+
+function isValidRedisUrl(value: string | undefined): value is string {
+  if (!value) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    // redis package only accepts redis:, rediss:, redis-socket:, redis-sentinel:.
+    // Anything else (e.g. a placeholder like "****") is treated as unconfigured.
+    return /^(rediss?|redis-(socket|sentinel)):$/.test(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
 
 function getClient() {
-  if (!client && process.env.REDIS_URL) {
+  if (client || clientInitFailed) {
+    return client;
+  }
+  if (!isValidRedisUrl(process.env.REDIS_URL)) {
+    clientInitFailed = true;
+    return null;
+  }
+  try {
     client = createClient({ url: process.env.REDIS_URL });
     client.on("error", () => undefined);
     client.connect().catch(() => {
       client = null;
     });
+  } catch {
+    client = null;
+    clientInitFailed = true;
   }
   return client;
 }
@@ -26,7 +51,9 @@ function todayKey() {
 
 export async function checkDailyQuota(userId: string): Promise<void> {
   const redis = getClient();
-  if (!redis?.isReady) return;
+  if (!redis?.isReady) {
+    return;
+  }
 
   try {
     const key = `codeexec:daily:${userId}:${todayKey()}`;

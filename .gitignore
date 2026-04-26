@@ -18,6 +18,7 @@ yarn-error.log*
 .turbo
 .env
 .vercel
+.generated-files/
 .env*.local
 /test-results/
 /playwright-report/
