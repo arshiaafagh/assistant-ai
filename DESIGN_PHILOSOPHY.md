@@ -12,15 +12,15 @@
 
 OI is not a chatbot that answers questions. It is a chatbot that does things. The core feeling it delivers: **powerful, but in control.**
 
-### Product Architecture (Three-Tier Skill System)
+### Product Architecture (Three-Tier Tool System)
 
 | Tier | Name | Description | Design Implication |
 |---|---|---|---|
-| 1 | Hand-Authored Skill | Pre-written YAML/TS. Deterministic, fastest. | Full execution plan shown before run |
+| 1 | Hand-Authored Tool | Pre-written YAML/TS. Deterministic, fastest. | Full execution plan shown before run |
 | 2 | Cached Trajectory | Recorded prior run, replayed via Playwright. | Identical to Tier 1 from user's view |
 | 3 | Browser-Use Agent | Live LLM-driven automation. Fallback of last resort. | Split-pane with live browser panel opens |
 
-Users never see which tier is running. The tier system is an engineering detail, intentionally abstracted except for the browser panel (Tier 3) and the `◎ Skill saved for next time.` notification.
+Users never see which tier is running. The tier system is an engineering detail, intentionally abstracted except for the browser panel (Tier 3) and the `◎ Tool saved for next time.` notification.
 
 ### Core Products / Surfaces
 
@@ -55,17 +55,17 @@ OI's copy is written for **operators running businesses** — not developers, no
 ### Emoji & Special Characters
 
 - **No emoji in UI.** OI uses Lucide icons exclusively.
-- Unicode `◎` used for the skill-saved indicator only.
+- Unicode `◎` used for the tool-saved indicator only.
 
 ### Copy Examples (Correct vs. Incorrect)
 
 | Context | ✓ Correct | ✗ Incorrect |
 |---|---|---|
-| Skill running | `Running` | `Your automation is in progress...` |
-| Skill complete | `Done — 4 tasks completed` | `Great work! Everything ran smoothly 🎉` |
+| Tool running | `Running` | `Your automation is in progress...` |
+| Tool complete | `Done — 4 tasks completed` | `Great work! Everything ran smoothly 🎉` |
 | Error state | `Failed. Review required.` | `Oops! Something went wrong.` |
-| Empty state | `No skills running.` | `It's quiet here! Add a skill to get started.` |
-| Primary CTA | `Run skill` | `Let's go!` |
+| Empty state | `No tools running.` | `It's quiet here! Add a tool to get started.` |
+| Primary CTA | `Run tool` | `Let's go!` |
 | Browser use active | `Figuring this out live.` | `AI is working its magic...` |
 | Step in progress | `Logging in to platform` | `Attempting to authenticate with the platform` |
 | Plan intro | `Here's what I'll do:` | `I'm going to complete the following steps for you:` |
@@ -89,7 +89,7 @@ OI uses a **three-layer dark color system**. Colors are never decorative — eac
 - **Foundation:** Near-black dark canvas. OI is dark-first, always. No light mode on primary surfaces.
 - **Layer 1 — Brand Primary:** Lime (`#A3E635`). One color, one job: active/actionable. Maximum one accent element per screen.
 - **Layer 2 — Semantic Status:** Fixed color-to-meaning mapping users learn in their first session.
-- **Layer 3 — Categorical Labels:** Color-codes skill types and platform integrations. Applied at `1A` opacity as background fill.
+- **Layer 3 — Categorical Labels:** Color-codes tool types and platform integrations. Applied at `1A` opacity as background fill.
 
 ### Backgrounds & Surfaces
 

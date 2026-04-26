@@ -14,14 +14,14 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { skillManifestById } from "@/lib/skills/manifest";
-import type { SkillStepStatus } from "@/lib/skills/types";
+import { toolManifestById } from "@/lib/tools/manifest";
+import type { ToolStepStatus } from "@/lib/tools/types";
 import { cn } from "@/lib/utils";
 import {
-  type SkillRunState,
-  type SkillRunStatus,
-  useSkillRun,
-} from "./skill-runs-provider";
+  type ToolRunState,
+  type ToolRunStatus,
+  useToolRun,
+} from "./tool-runs-provider";
 
 // Visual treatment per OI design philosophy:
 // - Dark surface card, 0.5px border, 10px radius, no drop shadow
@@ -30,11 +30,11 @@ import {
 // - Step reveal at 150ms ease-out
 // - One accent color at most (status icon for running)
 
-type SkillRunProps = {
+type ToolRunProps = {
   // Tool call id from the AI SDK part. Used to look up streamed progress.
   runId: string;
-  // The static skill id (from the tool name).
-  skillId: string;
+  // The static tool id (from the model tool name).
+  toolId: string;
   // Tool part state from AI SDK so we render correctly even before the
   // first progress event arrives, or after the stream ends.
   toolState?: string;
@@ -44,21 +44,21 @@ type SkillRunProps = {
   errorText?: string;
 };
 
-const statusLabel: Record<SkillRunStatus, string> = {
+const statusLabel: Record<ToolRunStatus, string> = {
   started: "Running",
   running: "Running",
   completed: "Done",
   failed: "Failed",
 };
 
-const stepStatusIcon: Record<SkillStepStatus, React.ReactNode> = {
+const stepStatusIcon: Record<ToolStepStatus, React.ReactNode> = {
   pending: <CircleDashedIcon className="size-3.5 text-muted-foreground/60" />,
   running: <LoaderIcon className="size-3.5 animate-spin text-foreground" />,
   done: <CheckIcon className="size-3.5 text-foreground" />,
   failed: <CircleAlertIcon className="size-3.5 text-destructive" />,
 };
 
-function StatusPill({ status }: { status: SkillRunStatus }) {
+function StatusPill({ status }: { status: ToolRunStatus }) {
   const isRunning = status === "started" || status === "running";
   const isFailed = status === "failed";
   return (
@@ -83,13 +83,13 @@ function StepRow({
   step,
   index,
 }: {
-  step: SkillRunState["steps"][number];
+  step: ToolRunState["steps"][number];
   index: number;
 }) {
   return (
     <div
       className="flex items-start gap-2.5 py-1.5 animate-[fade-up_0.15s_ease-out]"
-      data-testid={`skill-run-step-${step.id}`}
+      data-testid={`tool-run-step-${step.id}`}
     >
       <div className="mt-[3px] flex size-3.5 shrink-0 items-center justify-center">
         {stepStatusIcon[step.status]}
@@ -198,19 +198,19 @@ function extractFiles(result: unknown): GeneratedFile[] {
   return [];
 }
 
-export function SkillRun({
+export function ToolRun({
   runId,
-  skillId,
+  toolId,
   toolState,
   result,
   errorText,
-}: SkillRunProps) {
-  const run = useSkillRun(runId);
-  const manifest = skillManifestById[skillId];
+}: ToolRunProps) {
+  const run = useToolRun(runId);
+  const manifest = toolManifestById[toolId];
 
   // Resolve a sensible status when no progress events have landed yet
   // (e.g., initial input-streaming, or a chat reload that pre-dates the run).
-  const status: SkillRunStatus = run?.status
+  const status: ToolRunStatus = run?.status
     ? run.status
     : toolState === "output-available"
       ? "completed"
@@ -218,7 +218,7 @@ export function SkillRun({
         ? "failed"
         : "running";
 
-  const skillName = run?.skillName ?? manifest?.name ?? skillId;
+  const displayName = run?.toolName ?? manifest?.name ?? toolId;
   const steps = run?.steps ?? [];
   const liveMessage = run?.liveMessage;
   const error = run?.error ?? errorText;
@@ -235,7 +235,7 @@ export function SkillRun({
         "border border-border/50 bg-card/60",
         "transition-colors"
       )}
-      data-testid={`skill-run-${runId}`}
+      data-testid={`tool-run-${runId}`}
     >
       <Collapsible onOpenChange={setOpen} open={open}>
         <CollapsibleTrigger
@@ -246,10 +246,10 @@ export function SkillRun({
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground/70">
-              Skill
+              Tool
             </span>
             <span className="text-[13px] font-medium text-foreground">
-              {skillName}
+              {displayName}
             </span>
             <StatusPill status={status} />
           </div>

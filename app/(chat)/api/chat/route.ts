@@ -40,13 +40,13 @@ import {
 import type { DBMessage } from "@/lib/db/schema";
 import { ChatbotError } from "@/lib/errors";
 import { checkIpRateLimit } from "@/lib/ratelimit";
-import { buildSkillTools, skillIds } from "@/lib/skills/registry";
+import { buildRegistryTools, toolIds } from "@/lib/tools/registry";
 import type { ChatMessage } from "@/lib/types";
 import { convertToUIMessages, generateUUID } from "@/lib/utils";
 import { generateTitleFromUserMessage } from "../../actions";
 import { type PostRequestBody, postRequestBodySchema } from "./schema";
 
-// Multi-agent skills (Mastra workflows) can take longer than a single
+// Multi-agent tools (Mastra workflows) can take longer than a single
 // model call. 300s requires Vercel Pro Fluid Compute; reduce on Hobby.
 export const maxDuration = 300;
 
@@ -194,7 +194,7 @@ export async function POST(request: Request) {
     const stream = createUIMessageStream({
       originalMessages: isToolApprovalFlow ? uiMessages : undefined,
       execute: async ({ writer: dataStream }) => {
-        const skillTools = buildSkillTools({
+        const registryTools = buildRegistryTools({
           session,
           dataStream,
           modelId: chatModel,
@@ -214,7 +214,7 @@ export async function POST(request: Request) {
                   "editDocument",
                   "updateDocument",
                   "requestSuggestions",
-                  ...skillIds,
+                  ...toolIds,
                 ] as never),
           providerOptions: {
             ...(modelConfig?.gatewayOrder && {
@@ -242,7 +242,7 @@ export async function POST(request: Request) {
               dataStream,
               modelId: chatModel,
             }),
-            ...skillTools,
+            ...registryTools,
           },
           experimental_telemetry: {
             isEnabled: isProductionEnvironment,

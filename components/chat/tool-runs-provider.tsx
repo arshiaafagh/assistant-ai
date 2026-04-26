@@ -9,35 +9,35 @@ import {
   useState,
 } from "react";
 import type {
-  SkillProgressPayload,
-  SkillStepStatus,
-  SkillTier,
-} from "@/lib/skills/types";
+  ToolProgressPayload,
+  ToolStepStatus,
+  ToolTier,
+} from "@/lib/tools/types";
 
-// Aggregated, render-friendly state for a single skill run, built up
-// from the stream of `data-skill-progress` events that arrive during
+// Aggregated, render-friendly state for a single tool run, built up
+// from the stream of `data-tool-progress` events that arrive during
 // execution. One entry per tool call id (== run id).
 
-export type SkillRunStep = {
+export type ToolRunStep = {
   id: string;
   title: string;
-  status: SkillStepStatus;
+  status: ToolStepStatus;
   detail?: string;
   error?: string;
 };
 
-export type SkillRunStatus = "started" | "running" | "completed" | "failed";
+export type ToolRunStatus = "started" | "running" | "completed" | "failed";
 
-export type SkillRunState = {
+export type ToolRunState = {
   runId: string;
-  skillId: string;
-  skillName: string;
+  toolId: string;
+  toolName: string;
   category: string;
-  tier?: SkillTier;
-  status: SkillRunStatus;
+  tier?: ToolTier;
+  status: ToolRunStatus;
   // Steps in execution order. Plan steps are seeded with `pending` status
   // and updated as `step` events arrive; ad-hoc steps are appended.
-  steps: SkillRunStep[];
+  steps: ToolRunStep[];
   // The last log/info/error message, shown as a live status line.
   liveMessage?: string;
   error?: string;
@@ -45,22 +45,22 @@ export type SkillRunState = {
   endedAt?: number;
 };
 
-type SkillRunsContextValue = {
-  runs: Map<string, SkillRunState>;
-  ingest: (payload: SkillProgressPayload, runId: string) => void;
+type ToolRunsContextValue = {
+  runs: Map<string, ToolRunState>;
+  ingest: (payload: ToolProgressPayload, runId: string) => void;
 };
 
-const SkillRunsContext = createContext<SkillRunsContextValue | null>(null);
+const ToolRunsContext = createContext<ToolRunsContextValue | null>(null);
 
 function applyEvent(
-  prev: SkillRunState | undefined,
-  payload: SkillProgressPayload,
+  prev: ToolRunState | undefined,
+  payload: ToolProgressPayload,
   runId: string
-): SkillRunState {
-  const base: SkillRunState = prev ?? {
+): ToolRunState {
+  const base: ToolRunState = prev ?? {
     runId,
-    skillId: payload.skillId,
-    skillName: payload.skillName,
+    toolId: payload.toolId,
+    toolName: payload.toolName,
     category: payload.category,
     status: "started",
     steps: [],
@@ -96,7 +96,7 @@ function applyEvent(
 
     case "step": {
       const existingIdx = base.steps.findIndex((s) => s.id === event.id);
-      const next: SkillRunStep = {
+      const next: ToolRunStep = {
         id: event.id,
         title: event.title,
         status: event.status,
@@ -146,10 +146,10 @@ function applyEvent(
   }
 }
 
-export function SkillRunsProvider({ children }: { children: ReactNode }) {
-  const [runs, setRuns] = useState<Map<string, SkillRunState>>(new Map());
+export function ToolRunsProvider({ children }: { children: ReactNode }) {
+  const [runs, setRuns] = useState<Map<string, ToolRunState>>(new Map());
 
-  const ingest = useCallback((payload: SkillProgressPayload, runId: string) => {
+  const ingest = useCallback((payload: ToolProgressPayload, runId: string) => {
     setRuns((prev) => {
       const next = new Map(prev);
       next.set(runId, applyEvent(prev.get(runId), payload, runId));
@@ -157,30 +157,30 @@ export function SkillRunsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const value = useMemo<SkillRunsContextValue>(
+  const value = useMemo<ToolRunsContextValue>(
     () => ({ runs, ingest }),
     [runs, ingest]
   );
 
   return (
-    <SkillRunsContext.Provider value={value}>
+    <ToolRunsContext.Provider value={value}>
       {children}
-    </SkillRunsContext.Provider>
+    </ToolRunsContext.Provider>
   );
 }
 
-export function useSkillRuns(): SkillRunsContextValue {
-  const ctx = useContext(SkillRunsContext);
+export function useToolRuns(): ToolRunsContextValue {
+  const ctx = useContext(ToolRunsContext);
   if (!ctx) {
-    throw new Error("useSkillRuns must be used within SkillRunsProvider");
+    throw new Error("useToolRuns must be used within ToolRunsProvider");
   }
   return ctx;
 }
 
-export function useSkillRun(
+export function useToolRun(
   runId: string | undefined
-): SkillRunState | undefined {
-  const { runs } = useSkillRuns();
+): ToolRunState | undefined {
+  const { runs } = useToolRuns();
   if (!runId) {
     return undefined;
   }

@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { SkillProgressEvent } from "./types";
+import type { ToolProgressEvent } from "./types";
 
-// AsyncLocalStorage lets any code deep inside a skill's execution tree
+// AsyncLocalStorage lets any code deep inside a tool's execution tree
 // (Mastra steps, helper utilities, etc.) emit progress events without
 // having to thread an `emit` function through every call site.
 
-type Emitter = (event: SkillProgressEvent) => void;
+type Emitter = (event: ToolProgressEvent) => void;
 
 const emitterStorage = new AsyncLocalStorage<Emitter>();
 
@@ -18,20 +18,20 @@ export function withEmitter<T>(
 }
 
 // Get the active emitter, if any. Used by helpers like `emitProgress`
-// and `step` so skill code can emit without the context object in hand.
+// and `step` so tool code can emit without the context object in hand.
 export function getEmitter(): Emitter | undefined {
   return emitterStorage.getStore();
 }
 
-// Emit a single progress event from anywhere within an active skill run.
-// Silently no-ops if called outside a skill context.
-export function emitProgress(event: SkillProgressEvent): void {
+// Emit a single progress event from anywhere within an active tool run.
+// Silently no-ops if called outside a tool context.
+export function emitProgress(event: ToolProgressEvent): void {
   const emit = getEmitter();
   emit?.(event);
 }
 
 // Wrap an async function with running/done/failed step events. Use this
-// for any meaningful unit of work in a skill so the user sees progress.
+// for any meaningful unit of work in a tool so the user sees progress.
 export async function step<T>(
   meta: { id: string; title: string; detail?: string },
   fn: () => Promise<T>

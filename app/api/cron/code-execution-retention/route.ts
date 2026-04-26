@@ -1,4 +1,4 @@
-import { runRetentionForAllUsers } from "@/lib/skills/code-execution/blob-storage";
+import { runRetentionForAllUsers } from "@/lib/tools/code-execution/blob-storage";
 
 export const maxDuration = 300;
 

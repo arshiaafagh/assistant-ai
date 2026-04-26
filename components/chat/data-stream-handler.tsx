@@ -7,12 +7,12 @@ import { initialArtifactData, useArtifact } from "@/hooks/use-artifact";
 import { artifactDefinitions } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
 import { getChatHistoryPaginationKey } from "./sidebar-history";
-import { useSkillRuns } from "./skill-runs-provider";
+import { useToolRuns } from "./tool-runs-provider";
 
 export function DataStreamHandler() {
   const { dataStream, setDataStream } = useDataStream();
   const { mutate } = useSWRConfig();
-  const { ingest: ingestSkillEvent } = useSkillRuns();
+  const { ingest: ingestToolEvent } = useToolRuns();
 
   const { artifact, setArtifact, setMetadata } = useArtifact();
 
@@ -30,10 +30,10 @@ export function DataStreamHandler() {
         continue;
       }
 
-      if (delta.type === "data-skill-progress") {
+      if (delta.type === "data-tool-progress") {
         const runId = (delta as { id?: string }).id ?? "";
         if (runId) {
-          ingestSkillEvent(delta.data, runId);
+          ingestToolEvent(delta.data, runId);
         }
         continue;
       }
@@ -102,7 +102,7 @@ export function DataStreamHandler() {
     artifact,
     setDataStream,
     mutate,
-    ingestSkillEvent,
+    ingestToolEvent,
   ]);
 
   return null;

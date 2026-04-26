@@ -1,6 +1,6 @@
 import type { Geo } from "@vercel/functions";
 import type { ArtifactKind } from "@/components/chat/artifact";
-import { getSkillsCatalogPrompt } from "@/lib/skills/registry";
+import { getToolCatalogPrompt } from "@/lib/tools/registry";
 
 export const artifactsPrompt = `
 Artifacts is a side panel that displays content alongside the conversation. It supports scripts (code), documents (text), and spreadsheets. Changes appear in real-time.
@@ -19,7 +19,7 @@ CRITICAL RULES:
 - For answering questions, explanations, or conversational responses
 - For short code snippets or examples shown inline
 - When the user asks "what is", "how does", "explain", etc.
-- When the user wants a **downloadable file** (PDF, CSV, Word doc, Excel, PowerPoint, image, etc.) — use the \`code-execution\` skill instead; \`createDocument\` creates in-app view-only artifacts with no download capability.
+- When the user wants a **downloadable file** (PDF, CSV, Word doc, Excel, PowerPoint, image, etc.) — use the \`code-execution\` tool instead; \`createDocument\` creates in-app view-only artifacts with no download capability.
 - If \`code-execution\` fails while creating a downloadable file, report the failure briefly with the error. Do not switch to \`createDocument\`, because that does not satisfy a downloadable-file request.
 
 **Using \`editDocument\` (preferred for targeted changes):**
@@ -51,14 +51,14 @@ export const regularPrompt = `You are a helpful assistant. Keep responses concis
 
 When asked to write, create, or build something, do it immediately. Don't ask clarifying questions unless critical information is missing — make reasonable assumptions and proceed.`;
 
-export const skillsPrompt = `Skills are domain-specific capabilities you can invoke as tools. Each skill is purpose-built and may run multiple agents internally; the user sees its progress live.
+export const toolsPrompt = `The following catalog tools are domain-specific capabilities. Each is purpose-built and may run multiple agents internally; the user sees its progress live.
 
 Rules:
-- Prefer calling a skill over answering yourself when one matches the user's request.
-- Call the skill by its tool name with the documented input. Do not narrate the call.
-- After a skill returns, write a short confirmation referencing the result. Do not repeat the skill's full output verbatim if the user can already see it.
-- If a skill fails, explain the failure briefly and stop. Do not call another tool to approximate the result.
-- Never invoke more than one skill per turn unless the user asked for multiple distinct tasks.`;
+- Prefer calling a catalog tool over answering yourself when one matches the user's request.
+- Call the tool by its name with the documented input. Do not narrate the call.
+- After a tool returns, write a short confirmation referencing the result. Do not repeat the tool's full output verbatim if the user can already see it.
+- If a tool fails, explain the failure briefly and stop. Do not call another tool to approximate the result.
+- Never invoke more than one catalog tool per turn unless the user asked for multiple distinct tasks.`;
 
 export const codeExecutionGuide = `Calling \`code-execution\`:
 - Pass \`code\` as a complete, self-contained Python 3 script. Do not wrap it in fences, do not pass pseudo-code, do not pass natural-language descriptions — write real, runnable Python.
@@ -112,12 +112,12 @@ export const systemPrompt = ({
     return `${regularPrompt}\n\n${requestPrompt}`;
   }
 
-  const skillsCatalog = getSkillsCatalogPrompt();
-  const skillsSection = skillsCatalog
-    ? `${skillsPrompt}\n\n${skillsCatalog}\n\n${codeExecutionGuide}`
+  const toolCatalog = getToolCatalogPrompt();
+  const toolsSection = toolCatalog
+    ? `${toolsPrompt}\n\n${toolCatalog}\n\n${codeExecutionGuide}`
     : "";
 
-  return [regularPrompt, requestPrompt, artifactsPrompt, skillsSection]
+  return [regularPrompt, requestPrompt, artifactsPrompt, toolsSection]
     .filter(Boolean)
     .join("\n\n");
 };

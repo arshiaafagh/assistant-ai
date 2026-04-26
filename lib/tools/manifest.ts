@@ -1,20 +1,20 @@
-import type { SkillCategory, SkillTier } from "./types";
+import type { ToolCategory, ToolTier } from "./types";
 
-// Client-safe metadata about every skill. This file is intentionally free
+// Client-safe metadata about every tool. This file is intentionally free
 // of any server-only imports (Mastra, async_hooks, AI SDK execute fns) so
-// that React components in the chat UI can pull skill metadata without
+// that React components in the chat UI can pull tool metadata without
 // pulling the full execution graph into the client bundle.
 //
-// Keep this in sync with lib/skills/registry.ts.
+// Keep this in sync with lib/tools/registry.ts.
 
-export type SkillManifestEntry = {
+export type ToolManifestEntry = {
   id: string;
   name: string;
-  category: SkillCategory;
-  tier: SkillTier;
+  category: ToolCategory;
+  tier: ToolTier;
 };
 
-export const skillManifest: SkillManifestEntry[] = [
+export const toolManifest: ToolManifestEntry[] = [
   {
     id: "summarize",
     name: "Summarize",
@@ -35,11 +35,11 @@ export const skillManifest: SkillManifestEntry[] = [
   },
 ];
 
-export const skillManifestById: Record<string, SkillManifestEntry> =
-  Object.fromEntries(skillManifest.map((s) => [s.id, s]));
+export const toolManifestById: Record<string, ToolManifestEntry> =
+  Object.fromEntries(toolManifest.map((t) => [t.id, t]));
 
-export const skillManifestIds = new Set(skillManifest.map((s) => s.id));
+export const toolManifestIds = new Set(toolManifest.map((t) => t.id));
 
-export function isSkillId(name: string): boolean {
-  return skillManifestIds.has(name);
+export function isRegisteredToolId(name: string): boolean {
+  return toolManifestIds.has(name);
 }

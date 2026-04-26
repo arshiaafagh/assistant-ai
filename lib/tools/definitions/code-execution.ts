@@ -9,7 +9,7 @@ import {
 } from "../code-execution/config";
 import { getCodeRunner } from "../code-execution/python-runner";
 import { acquireSlot, checkDailyQuota } from "../code-execution/quota";
-import type { Skill } from "../types";
+import type { Tool } from "../types";
 
 const outputFormats: [
   "docx",
@@ -83,7 +83,7 @@ Sandbox rules:
 
 When to use: any time the user asks for a downloadable / generated file (Word doc, Excel, PowerPoint, PDF, CSV, chart, image), data analysis on uploaded or sample data, calculations, or transformations that benefit from running real Python.`;
 
-export const codeExecutionSkill: Skill<
+export const codeExecutionTool: Tool<
   z.ZodObject<{
     code: z.ZodString;
     requirements: z.ZodOptional<z.ZodArray<z.ZodString>>;

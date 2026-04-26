@@ -1,13 +1,13 @@
 import { createStep, createWorkflow } from "@mastra/core/workflows";
 import { z } from "zod";
-import { emitProgress, step } from "@/lib/skills/runtime";
+import { emitProgress, step } from "@/lib/tools/runtime";
 import { plannerAgent, researcherAgent, synthesizerAgent } from "../agents";
 
 // Multi-agent research workflow.
 //
 // Shape: planner -> parallel researchers -> synthesizer.
 // Progress is streamed via `emitProgress` (AsyncLocalStorage), which the
-// surrounding skill wraps in a UI message stream writer.
+// surrounding tool run wraps in a UI message stream writer.
 
 const inputSchema = z.object({
   topic: z.string().min(1),

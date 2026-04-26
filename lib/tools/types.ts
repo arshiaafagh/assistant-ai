@@ -6,10 +6,10 @@ import type { ChatMessage } from "@/lib/types";
 // Tier system from DESIGN_PHILOSOPHY.md.
 // Hand-authored = deterministic TS/YAML. Cached = recorded trajectory replay.
 // Browser-use = live LLM-driven automation (Tier 3).
-export type SkillTier = "hand-authored" | "cached" | "browser-use";
+export type ToolTier = "hand-authored" | "cached" | "browser-use";
 
 // Categorical labels used for color-coding (per design system).
-export type SkillCategory =
+export type ToolCategory =
   | "research"
   | "analysis"
   | "automation"
@@ -18,26 +18,26 @@ export type SkillCategory =
   | "ops"
   | "general";
 
-// A single planned step in a skill's execution. Shown to the user up-front.
-export type SkillPlanStep = {
+// A single planned step in a tool's execution. Shown to the user up-front.
+export type ToolPlanStep = {
   id: string;
   title: string;
 };
 
 // Status of an individual step at runtime.
-export type SkillStepStatus = "pending" | "running" | "done" | "failed";
+export type ToolStepStatus = "pending" | "running" | "done" | "failed";
 
-// Progress events streamed from the server during a skill run.
-// These are written to the AI SDK UI message stream as `data-skill-progress`
+// Progress events streamed from the server during a tool run.
+// These are written to the AI SDK UI message stream as `data-tool-progress`
 // parts, identified by the run's id (which is the tool call id).
-export type SkillProgressEvent =
-  | { kind: "started"; tier: SkillTier; plan?: SkillPlanStep[] }
-  | { kind: "plan"; steps: SkillPlanStep[] }
+export type ToolProgressEvent =
+  | { kind: "started"; tier: ToolTier; plan?: ToolPlanStep[] }
+  | { kind: "plan"; steps: ToolPlanStep[] }
   | {
       kind: "step";
       id: string;
       title: string;
-      status: SkillStepStatus;
+      status: ToolStepStatus;
       detail?: string;
       error?: string;
     }
@@ -47,18 +47,18 @@ export type SkillProgressEvent =
   | { kind: "failed"; error: string };
 
 // What gets emitted by the chat route as a UI data part.
-export type SkillProgressPayload = {
-  skillId: string;
-  skillName: string;
-  category: SkillCategory;
-  event: SkillProgressEvent;
+export type ToolProgressPayload = {
+  toolId: string;
+  toolName: string;
+  category: ToolCategory;
+  event: ToolProgressEvent;
   timestamp: number;
 };
 
-// Context passed to a skill's execute function.
-export type SkillContext = {
+// Context passed to a tool's execute function.
+export type ToolContext = {
   // Emit a single progress event. Streams immediately to the UI.
-  emit: (event: SkillProgressEvent) => void;
+  emit: (event: ToolProgressEvent) => void;
   // Helper that wraps a fn with start/done/failed step events.
   step: <T>(
     meta: { id: string; title: string; detail?: string },
@@ -66,35 +66,35 @@ export type SkillContext = {
   ) => Promise<T>;
   // The chat session.
   session: Session;
-  // Selected chat model id (so skills can route or reuse it).
+  // Selected chat model id (so tools can route or reuse it).
   modelId: string;
   // The run identifier (== tool call id). Used to correlate progress events.
   runId: string;
-  // The AI SDK data stream writer, exposed for skills that need to write
+  // The AI SDK data stream writer, exposed for tools that need to write
   // arbitrary UI parts (artifacts, etc.).
   dataStream: UIMessageStreamWriter<ChatMessage>;
 };
 
-// A skill definition. Self-contained, registered once in lib/skills/registry.ts.
-export type Skill<TInput extends z.ZodTypeAny = z.ZodTypeAny> = {
+// A tool definition. Self-contained, registered once in lib/tools/registry.ts.
+export type Tool<TInput extends z.ZodTypeAny = z.ZodTypeAny> = {
   // Identifier. MUST match the AI SDK tool name (kebab-case with no slashes).
-  // The model calls the skill by this name.
+  // The model calls the tool by this name.
   id: string;
   // User-facing title shown in the chat UI. Sentence case.
   name: string;
   // One-line description for the model.
   description: string;
-  // Guidance for the model on when to invoke this skill. Verb-first.
+  // Guidance for the model on when to invoke this tool. Verb-first.
   whenToUse: string;
   // Categorical tag for color/visual treatment.
-  category: SkillCategory;
+  category: ToolCategory;
   // Tier — affects rendering (Tier 3 opens browser panel, etc.).
-  tier: SkillTier;
+  tier: ToolTier;
   // Zod schema for the input the model must produce.
   inputSchema: TInput;
   // Execution. Returns the result handed back to the model.
-  execute: (input: z.infer<TInput>, ctx: SkillContext) => Promise<unknown>;
+  execute: (input: z.infer<TInput>, ctx: ToolContext) => Promise<unknown>;
 };
 
 // Helper alias for the registry.
-export type AnySkill = Skill<z.ZodTypeAny>;
+export type AnyTool = Tool<z.ZodTypeAny>;

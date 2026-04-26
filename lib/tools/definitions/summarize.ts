@@ -2,12 +2,12 @@ import { generateText } from "ai";
 import { z } from "zod";
 import { getLanguageModel } from "@/lib/ai/providers";
 import { step } from "../runtime";
-import type { Skill } from "../types";
+import type { Tool } from "../types";
 
-// A simple, single-step skill. No Mastra. Use this template when a skill
+// A simple, single-step tool. No Mastra. Use this template when a tool
 // needs no orchestration — one model call, one result.
 
-export const summarizeSkill: Skill<
+export const summarizeTool: Tool<
   z.ZodObject<{
     text: z.ZodString;
     style: z.ZodOptional<z.ZodEnum<["bullets", "paragraph"]>>;

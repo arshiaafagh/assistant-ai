@@ -1,83 +1,83 @@
-import { type Tool, tool, type UIMessageStreamWriter } from "ai";
+import { tool, type Tool as ModelTool, type UIMessageStreamWriter } from "ai";
 import type { Session } from "next-auth";
 import type { ChatMessage } from "@/lib/types";
+import { codeExecutionTool } from "./definitions/code-execution";
+import { researchTool } from "./definitions/research";
+import { summarizeTool } from "./definitions/summarize";
 import { withEmitter } from "./runtime";
-import { codeExecutionSkill } from "./skills/code-execution";
-import { researchSkill } from "./skills/research";
-import { summarizeSkill } from "./skills/summarize";
 import type {
-  AnySkill,
-  SkillContext,
-  SkillProgressEvent,
-  SkillProgressPayload,
+  AnyTool,
+  ToolContext,
+  ToolProgressEvent,
+  ToolProgressPayload,
 } from "./types";
 
-// === REGISTER ALL SKILLS HERE ============================================
-// To add a new skill: create lib/skills/skills/<your-skill>.ts (export a
-// `Skill`), then add it to this array. That's it — it shows up in the
+// === REGISTER ALL TOOLS HERE ============================================
+// To add a new tool: create lib/tools/definitions/<your-tool>.ts (export a
+// `Tool`), then add it to this array. That's it — it shows up in the
 // model's tool catalog automatically and renders in the chat UI.
-export const skills: AnySkill[] = [
-  summarizeSkill,
-  researchSkill,
-  codeExecutionSkill,
+export const tools: AnyTool[] = [
+  summarizeTool,
+  researchTool,
+  codeExecutionTool,
 ];
 // =========================================================================
 
-export const skillsById = new Map(skills.map((s) => [s.id, s]));
+export const toolsById = new Map(tools.map((t) => [t.id, t]));
 
-export type SkillRegistryContext = {
+export type ToolRegistryContext = {
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
   modelId: string;
 };
 
-// Convert each skill into a fully-wired AI SDK tool. The returned object
-// is intended to be spread into `streamText({ tools: { ... } })`.
+// Convert each tool definition into a fully-wired AI SDK tool. The returned
+// object is intended to be spread into `streamText({ tools: { ... } })`.
 //
 // Each tool:
-//   * uses its skill id as the AI SDK tool name (so the model calls it directly).
-//   * runs the skill inside an AsyncLocalStorage context so any nested code
+//   * uses its id as the AI SDK tool name (so the model calls it directly).
+//   * runs the tool inside an AsyncLocalStorage context so any nested code
 //     (Mastra steps, helpers) can emit progress with `emitProgress(...)`.
-//   * streams progress events to the UI as `data-skill-progress` parts,
-//     keyed by the tool call id (which is also the skill run id).
-export function buildSkillTools(
-  ctx: SkillRegistryContext
-): Record<string, Tool> {
-  const result: Record<string, Tool> = {};
+//   * streams progress events to the UI as `data-tool-progress` parts,
+//     keyed by the tool call id (which is also the tool run id).
+export function buildRegistryTools(
+  ctx: ToolRegistryContext
+): Record<string, ModelTool> {
+  const result: Record<string, ModelTool> = {};
 
-  for (const skill of skills) {
-    const description = `${skill.description}\n\nWhen to use: ${skill.whenToUse}`;
+  for (const def of tools) {
+    const description = `${def.description}\n\nWhen to use: ${def.whenToUse}`;
 
-    result[skill.id] = tool({
+    result[def.id] = tool({
       description,
-      inputSchema: skill.inputSchema,
+      inputSchema: def.inputSchema,
       execute: async (input, { toolCallId }) => {
         const runId = toolCallId;
 
-        // TEMP_SKILL_TRIGGER_LOG: remove or edit this when skill debugging is done.
-        console.log("[TEMP_SKILL_TRIGGER_LOG]", {
-          skillId: skill.id,
+        // TEMP_TOOL_TRIGGER_LOG: remove or edit this when tool debugging is done.
+        console.log("[TEMP_TOOL_TRIGGER_LOG]", {
+          toolId: def.id,
           runId,
           input,
         });
 
-        const emit = (event: SkillProgressEvent) => {
-          const payload: SkillProgressPayload = {
-            skillId: skill.id,
-            skillName: skill.name,
-            category: skill.category,
+        const emit = (event: ToolProgressEvent) => {
+          const payload: ToolProgressPayload = {
+            toolId: def.id,
+            toolName: def.name,
+            category: def.category,
             event,
             timestamp: Date.now(),
           };
           ctx.dataStream.write({
-            type: "data-skill-progress",
+            type: "data-tool-progress",
             id: runId,
             data: payload,
             transient: false,
           });
         };
 
-        const skillCtx: SkillContext = {
+        const toolCtx: ToolContext = {
           emit,
           step: async (meta, fn) => {
             const { step } = await import("./runtime");
@@ -89,14 +89,14 @@ export function buildSkillTools(
           dataStream: ctx.dataStream,
         };
 
-        emit({ kind: "started", tier: skill.tier });
+        emit({ kind: "started", tier: def.tier });
 
         try {
-          const result = await withEmitter(emit, () =>
-            skill.execute(input, skillCtx)
+          const executionResult = await withEmitter(emit, () =>
+            def.execute(input, toolCtx)
           );
           emit({ kind: "completed" });
-          return result;
+          return executionResult;
         } catch (error) {
           const message =
             error instanceof Error ? error.message : String(error);
@@ -111,16 +111,14 @@ export function buildSkillTools(
 }
 
 // Compact catalog string for the system prompt. The model sees just enough
-// to decide which skill to call; full input schemas come from the tool
+// to decide which tool to call; full input schemas come from the tool
 // definitions themselves.
-export function getSkillsCatalogPrompt(): string {
-  if (skills.length === 0) {
+export function getToolCatalogPrompt(): string {
+  if (tools.length === 0) {
     return "";
   }
-  const lines = skills.map(
-    (s) => `- ${s.id} — ${s.description} ${s.whenToUse}`
-  );
-  return `Available skills (call by name as a tool):\n${lines.join("\n")}`;
+  const lines = tools.map((t) => `- ${t.id} — ${t.description} ${t.whenToUse}`);
+  return `Available tools (call by name as a tool):\n${lines.join("\n")}`;
 }
 
-export const skillIds = skills.map((s) => s.id);
+export const toolIds = tools.map((t) => t.id);

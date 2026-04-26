@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { auth } from "@/app/(auth)/auth";
 import { getGeneratedFileById } from "@/lib/db/queries";
-import { resolveLocalGeneratedFilePath } from "@/lib/skills/code-execution/blob-storage";
+import { resolveLocalGeneratedFilePath } from "@/lib/tools/code-execution/blob-storage";
 
 export async function GET(
   _request: Request,

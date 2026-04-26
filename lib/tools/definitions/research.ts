@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { mastra } from "@/lib/mastra";
-import type { Skill } from "../types";
+import type { Tool } from "../types";
 
-// A multi-agent skill backed by a Mastra workflow.
+// A multi-agent tool backed by a Mastra workflow.
 //
 // The workflow itself emits granular `step` and `plan` progress events
-// via lib/skills/runtime — those flow back to the UI through the
-// AsyncLocalStorage emitter the skill registry installs.
+// via lib/tools/runtime — those flow back to the UI through the
+// AsyncLocalStorage emitter the tool registry installs.
 
-export const researchSkill: Skill<z.ZodObject<{ topic: z.ZodString }>> = {
+export const researchTool: Tool<z.ZodObject<{ topic: z.ZodString }>> = {
   id: "research",
   name: "Research",
   description:

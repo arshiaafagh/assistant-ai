@@ -6,7 +6,7 @@ import type { getWeather } from "./ai/tools/get-weather";
 import type { requestSuggestions } from "./ai/tools/request-suggestions";
 import type { updateDocument } from "./ai/tools/update-document";
 import type { Suggestion } from "./db/schema";
-import type { SkillProgressPayload } from "./skills/types";
+import type { ToolProgressPayload } from "./tools/types";
 
 export const messageMetadataSchema = z.object({
   createdAt: z.string(),
@@ -41,7 +41,7 @@ export type CustomUIDataTypes = {
   clear: null;
   finish: null;
   "chat-title": string;
-  "skill-progress": SkillProgressPayload;
+  "tool-progress": ToolProgressPayload;
 };
 
 export type ChatMessage = UIMessage<
