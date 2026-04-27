@@ -1,6 +1,7 @@
 "use client";
 import type { UseChatHelpers } from "@ai-sdk/react";
 import type { Vote } from "@/lib/db/schema";
+import type { CanvasSpec } from "@/lib/tools/inline-canvas/spec";
 import { isRegisteredToolId } from "@/lib/tools/manifest";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
@@ -17,6 +18,10 @@ import { useDataStream } from "./data-stream-provider";
 import { DocumentToolResult } from "./document";
 import { DocumentPreview } from "./document-preview";
 import { SparklesIcon } from "./icons";
+import {
+  InlineCanvas,
+  InlineCanvasSkeleton,
+} from "./inline-canvas/inline-canvas";
 import { MessageActions } from "./message-actions";
 import { MessageReasoning } from "./message-reasoning";
 import { PreviewAttachment } from "./preview-attachment";
@@ -73,7 +78,10 @@ const PurePreviewMessage = ({
       {attachmentsFromMessage.map((attachment) => (
         <PreviewAttachment
           attachment={{
-            name: attachment.filename ?? "file",
+            name:
+              attachment.filename ??
+              (attachment as typeof attachment & { name?: string }).name ??
+              "file",
             contentType: attachment.mediaType,
             url: attachment.url,
           }}
@@ -140,15 +148,34 @@ const PurePreviewMessage = ({
         errorText?: string;
       };
       if (isRegisteredToolId(dynPart.toolName)) {
+        if (dynPart.toolName === "render-canvas") {
+          const spec = (dynPart.output as { spec?: CanvasSpec } | undefined)
+            ?.spec;
+          if (dynPart.state === "output-available" && spec) {
+            return <InlineCanvas key={dynPart.toolCallId} spec={spec} />;
+          }
+          return (
+            <InlineCanvasSkeleton
+              key={dynPart.toolCallId}
+              state={dynPart.state}
+            />
+          );
+        }
+        const dynSpec = (dynPart.output as { spec?: CanvasSpec } | undefined)
+          ?.spec;
         return (
-          <ToolRun
-            errorText={dynPart.errorText}
-            key={dynPart.toolCallId}
-            result={dynPart.output}
-            runId={dynPart.toolCallId}
-            toolId={dynPart.toolName}
-            toolState={dynPart.state}
-          />
+          <div className="flex flex-col gap-3" key={dynPart.toolCallId}>
+            <ToolRun
+              errorText={dynPart.errorText}
+              result={dynPart.output}
+              runId={dynPart.toolCallId}
+              toolId={dynPart.toolName}
+              toolState={dynPart.state}
+            />
+            {dynSpec && dynPart.state === "output-available" && (
+              <InlineCanvas spec={dynSpec} />
+            )}
+          </div>
         );
       }
       return null;
@@ -163,15 +190,36 @@ const PurePreviewMessage = ({
           output?: unknown;
           errorText?: string;
         };
+        if (registryToolId === "render-canvas") {
+          const spec = (
+            toolCallPart.output as { spec?: CanvasSpec } | undefined
+          )?.spec;
+          if (toolCallPart.state === "output-available" && spec) {
+            return <InlineCanvas key={toolCallPart.toolCallId} spec={spec} />;
+          }
+          return (
+            <InlineCanvasSkeleton
+              key={toolCallPart.toolCallId}
+              state={toolCallPart.state}
+            />
+          );
+        }
+        const partSpec = (
+          toolCallPart.output as { spec?: CanvasSpec } | undefined
+        )?.spec;
         return (
-          <ToolRun
-            errorText={toolCallPart.errorText}
-            key={toolCallPart.toolCallId}
-            result={toolCallPart.output}
-            runId={toolCallPart.toolCallId}
-            toolId={registryToolId}
-            toolState={toolCallPart.state}
-          />
+          <div className="flex flex-col gap-3" key={toolCallPart.toolCallId}>
+            <ToolRun
+              errorText={toolCallPart.errorText}
+              result={toolCallPart.output}
+              runId={toolCallPart.toolCallId}
+              toolId={registryToolId}
+              toolState={toolCallPart.state}
+            />
+            {partSpec && toolCallPart.state === "output-available" && (
+              <InlineCanvas spec={partSpec} />
+            )}
+          </div>
         );
       }
     }

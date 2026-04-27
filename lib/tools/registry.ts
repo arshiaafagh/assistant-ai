@@ -1,13 +1,20 @@
-import { tool, type Tool as ModelTool, type UIMessageStreamWriter } from "ai";
+import { type Tool as ModelTool, tool, type UIMessageStreamWriter } from "ai";
 import type { Session } from "next-auth";
+import {
+  generateWithRoutedModel,
+  selectModelForTask,
+} from "@/lib/ai/model-router";
 import type { ChatMessage } from "@/lib/types";
 import { codeExecutionTool } from "./definitions/code-execution";
+import { renderCanvasTool } from "./definitions/render-canvas";
 import { researchTool } from "./definitions/research";
+import { spreadsheetAnalysisTool } from "./definitions/spreadsheet-analysis";
 import { summarizeTool } from "./definitions/summarize";
 import { withEmitter } from "./runtime";
 import type {
   AnyTool,
   ToolContext,
+  ToolInputFile,
   ToolProgressEvent,
   ToolProgressPayload,
 } from "./types";
@@ -19,7 +26,9 @@ import type {
 export const tools: AnyTool[] = [
   summarizeTool,
   researchTool,
+  spreadsheetAnalysisTool,
   codeExecutionTool,
+  renderCanvasTool,
 ];
 // =========================================================================
 
@@ -27,6 +36,7 @@ export const toolsById = new Map(tools.map((t) => [t.id, t]));
 
 export type ToolRegistryContext = {
   dataStream: UIMessageStreamWriter<ChatMessage>;
+  recentFiles?: ToolInputFile[];
   session: Session;
   modelId: string;
 };
@@ -79,12 +89,36 @@ export function buildRegistryTools(
 
         const toolCtx: ToolContext = {
           emit,
+          generateTextWithModelRouter: async ({
+            maxTokens,
+            prompt,
+            task,
+            temperature,
+          }) => {
+            const model = await selectModelForTask({
+              ...task,
+              toolId: task.toolId ?? def.id,
+            });
+            const text = await generateWithRoutedModel({
+              maxTokens,
+              model,
+              prompt,
+              temperature,
+            });
+            return { text, model };
+          },
+          selectModelForTask: (task) =>
+            selectModelForTask({
+              ...task,
+              toolId: task.toolId ?? def.id,
+            }),
           step: async (meta, fn) => {
             const { step } = await import("./runtime");
             return step(meta, fn);
           },
           session: ctx.session,
           modelId: ctx.modelId,
+          recentFiles: ctx.recentFiles ?? [],
           runId,
           dataStream: ctx.dataStream,
         };

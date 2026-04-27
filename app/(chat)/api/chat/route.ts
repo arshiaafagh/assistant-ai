@@ -17,6 +17,7 @@ import {
   chatModels,
   DEFAULT_CHAT_MODEL,
   getCapabilities,
+  type ModelCapabilities,
 } from "@/lib/ai/models";
 import { type RequestHints, systemPrompt } from "@/lib/ai/prompts";
 import { getLanguageModel } from "@/lib/ai/providers";
@@ -41,6 +42,7 @@ import type { DBMessage } from "@/lib/db/schema";
 import { ChatbotError } from "@/lib/errors";
 import { checkIpRateLimit } from "@/lib/ratelimit";
 import { buildRegistryTools, toolIds } from "@/lib/tools/registry";
+import type { ToolInputFile } from "@/lib/tools/types";
 import type { ChatMessage } from "@/lib/types";
 import { convertToUIMessages, generateUUID } from "@/lib/utils";
 import { generateTitleFromUserMessage } from "../../actions";
@@ -60,13 +62,173 @@ function getStreamContext() {
 
 export { getStreamContext };
 
+function getRecentUserFiles(messages: ChatMessage[]): ToolInputFile[] {
+  return messages
+    .filter((message) => message.role === "user")
+    .flatMap((message) =>
+      message.parts.flatMap((part) => {
+        if (part.type !== "file") {
+          return [];
+        }
+
+        const filePart = part as typeof part & {
+          filename?: string;
+          name?: string;
+          mediaType?: string;
+          url?: string;
+        };
+        if (!filePart.url || !filePart.mediaType) {
+          return [];
+        }
+
+        return [
+          {
+            name: filePart.filename ?? filePart.name ?? "uploaded-file",
+            url: filePart.url,
+            mediaType: filePart.mediaType,
+          },
+        ];
+      })
+    )
+    .slice(-5);
+}
+
+// Language model providers (Vercel AI Gateway, OpenAI, Anthropic, etc.)
+// only accept a narrow set of file media types directly. Anything else
+// (CSV, XLSX, JSON, etc.) must be referenced as text and routed to a
+// catalog tool such as `spreadsheet-analysis` instead, otherwise the
+// gateway throws AI_UnsupportedFunctionalityError.
+const MODEL_SUPPORTED_FILE_MEDIA_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+]);
+
+const PREFERRED_VISION_MODEL_IDS = ["mistral/mistral-small"];
+
+function hasModelSupportedImage(messages: ChatMessage[]) {
+  return messages.some(
+    (message) =>
+      message.role === "user" &&
+      message.parts.some((part) => {
+        if (part.type !== "file") {
+          return false;
+        }
+
+        const mediaType = (part as typeof part & { mediaType?: string })
+          .mediaType;
+        return Boolean(
+          mediaType && MODEL_SUPPORTED_FILE_MEDIA_TYPES.has(mediaType)
+        );
+      })
+  );
+}
+
+function selectChatModelForMessages({
+  modelCapabilities,
+  requestedModelId,
+  uiMessages,
+}: {
+  modelCapabilities: Record<string, ModelCapabilities>;
+  requestedModelId: string;
+  uiMessages: ChatMessage[];
+}) {
+  if (
+    !hasModelSupportedImage(uiMessages) ||
+    modelCapabilities[requestedModelId]?.vision
+  ) {
+    return requestedModelId;
+  }
+
+  const visionModelId =
+    PREFERRED_VISION_MODEL_IDS.find(
+      (modelId) =>
+        allowedModelIds.has(modelId) && modelCapabilities[modelId]?.vision
+    ) ?? chatModels.find((model) => modelCapabilities[model.id]?.vision)?.id;
+
+  if (!visionModelId) {
+    console.warn("[CHAT_API] image request has no configured vision model", {
+      requestedModelId,
+    });
+    return requestedModelId;
+  }
+
+  console.log("[CHAT_API] routing image request to vision model", {
+    requestedModelId,
+    selectedModelId: visionModelId,
+  });
+
+  return visionModelId;
+}
+
+function sanitizeMessagesForModel(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "user") {
+      return message;
+    }
+
+    type MessagePart = ChatMessage["parts"][number];
+    const sanitizedParts: MessagePart[] = message.parts.flatMap(
+      (part): MessagePart[] => {
+        if (part.type !== "file") {
+          return [part];
+        }
+
+        const filePart = part as typeof part & {
+          filename?: string;
+          name?: string;
+          mediaType?: string;
+          url?: string;
+        };
+
+        if (
+          filePart.mediaType &&
+          MODEL_SUPPORTED_FILE_MEDIA_TYPES.has(filePart.mediaType)
+        ) {
+          return [part];
+        }
+
+        const name = filePart.filename ?? filePart.name ?? "uploaded-file";
+        const mediaType = filePart.mediaType ?? "application/octet-stream";
+        return [
+          {
+            type: "text",
+            text: `[Attached file: ${name} (${mediaType})${filePart.url ? ` at ${filePart.url}` : ""}]`,
+          },
+        ];
+      }
+    );
+
+    return { ...message, parts: sanitizedParts } as ChatMessage;
+  });
+}
+
 export async function POST(request: Request) {
   let requestBody: PostRequestBody;
 
   try {
     const json = await request.json();
-    requestBody = postRequestBodySchema.parse(json);
-  } catch (_) {
+    const parsed = postRequestBodySchema.safeParse(json);
+
+    if (!parsed.success) {
+      console.warn("[CHAT_API] invalid request body", {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+      return new ChatbotError(
+        "bad_request:api",
+        "Invalid chat request payload."
+      ).toResponse();
+    }
+
+    requestBody = parsed.data;
+  } catch (error) {
+    console.warn("[CHAT_API] failed to read request body", {
+      error: error instanceof Error ? error.message : String(error),
+    });
     return new ChatbotError("bad_request:api").toResponse();
   }
 
@@ -183,13 +345,20 @@ export async function POST(request: Request) {
       });
     }
 
-    const modelConfig = chatModels.find((m) => m.id === chatModel);
     const modelCapabilities = await getCapabilities();
-    const capabilities = modelCapabilities[chatModel];
+    const effectiveChatModel = selectChatModelForMessages({
+      modelCapabilities,
+      requestedModelId: chatModel,
+      uiMessages,
+    });
+    const modelConfig = chatModels.find((m) => m.id === effectiveChatModel);
+    const capabilities = modelCapabilities[effectiveChatModel];
     const isReasoningModel = capabilities?.reasoning === true;
     const supportsTools = capabilities?.tools === true;
 
-    const modelMessages = await convertToModelMessages(uiMessages);
+    const modelMessages = await convertToModelMessages(
+      sanitizeMessagesForModel(uiMessages)
+    );
 
     const stream = createUIMessageStream({
       originalMessages: isToolApprovalFlow ? uiMessages : undefined,
@@ -197,11 +366,12 @@ export async function POST(request: Request) {
         const registryTools = buildRegistryTools({
           session,
           dataStream,
-          modelId: chatModel,
+          recentFiles: getRecentUserFiles(uiMessages),
+          modelId: effectiveChatModel,
         });
 
         const result = streamText({
-          model: getLanguageModel(chatModel),
+          model: getLanguageModel(effectiveChatModel),
           system: systemPrompt({ requestHints, supportsTools }),
           messages: modelMessages,
           stopWhen: stepCountIs(5),
@@ -229,18 +399,18 @@ export async function POST(request: Request) {
             createDocument: createDocument({
               session,
               dataStream,
-              modelId: chatModel,
+              modelId: effectiveChatModel,
             }),
             editDocument: editDocument({ dataStream, session }),
             updateDocument: updateDocument({
               session,
               dataStream,
-              modelId: chatModel,
+              modelId: effectiveChatModel,
             }),
             requestSuggestions: requestSuggestions({
               session,
               dataStream,
-              modelId: chatModel,
+              modelId: effectiveChatModel,
             }),
             ...registryTools,
           },

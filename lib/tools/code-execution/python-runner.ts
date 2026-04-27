@@ -33,6 +33,11 @@ export type PythonExecutionResult = {
   installFailures: { name: string; reason: string }[];
 };
 
+export type PythonInputFile = {
+  filename: string;
+  data: Buffer;
+};
+
 // `assistant_runtime.py` provides:
 //  - A safe `open()` that pins file writes to ./outputs/.
 //  - Convenience helpers (`create_word_docx`, `create_text_pdf`, etc.) that
@@ -377,6 +382,11 @@ function assertCodeLength(code: string) {
   }
 }
 
+function safeInputFilename(filename: string, index: number) {
+  const base = path.basename(filename).replace(/[^a-zA-Z0-9._-]/g, "_");
+  return base || `input-${index + 1}.dat`;
+}
+
 function appendCapped(current: Buffer[], chunk: Buffer, maxBytes: number) {
   const used = current.reduce((sum, item) => sum + item.length, 0);
   if (used >= maxBytes) {
@@ -432,6 +442,7 @@ async function collectOutputFiles(
 export type RunPythonInput = {
   code: string;
   runId: string;
+  inputFiles?: PythonInputFile[];
   // Validated package names. Host runner ignores requirements (the local
   // allowlist is stdlib-only); sandbox runner installs them.
   requirements?: string[];
@@ -439,6 +450,7 @@ export type RunPythonInput = {
 
 export async function runPythonInSandbox({
   code,
+  inputFiles = [],
   runId,
 }: RunPythonInput): Promise<PythonExecutionResult> {
   assertCodeLength(code);
@@ -451,6 +463,14 @@ export async function runPythonInSandbox({
     await writeFile(path.join(root, "assistant_runtime.py"), PYTHON_RUNTIME);
     await writeFile(path.join(root, "user_code.py"), code);
     await writeFile(path.join(root, "__runner__.py"), PYTHON_BOOTSTRAP);
+    await Promise.all(
+      inputFiles.map((file, index) =>
+        writeFile(
+          path.join(root, safeInputFilename(file.filename, index)),
+          file.data
+        )
+      )
+    );
 
     const python = spawn("python3", ["-I", "__runner__.py"], {
       cwd: root,
@@ -517,9 +537,9 @@ export function getCodeRunner(): (
     process.env.VERCEL === "1" || process.env.CODE_EXEC_RUNTIME === "sandbox";
 
   if (useVercelSandbox) {
-    return ({ code, runId, requirements }) =>
+    return ({ code, inputFiles, runId, requirements }) =>
       import("./sandbox-runner").then((m) =>
-        m.runPythonInVercelSandbox({ code, runId, requirements })
+        m.runPythonInVercelSandbox({ code, inputFiles, runId, requirements })
       );
   }
 

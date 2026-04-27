@@ -60,28 +60,30 @@ Rules:
 - If a tool fails, explain the failure briefly and stop. Do not call another tool to approximate the result.
 - Never invoke more than one catalog tool per turn unless the user asked for multiple distinct tasks.`;
 
+export const renderCanvasGuide = `Calling \`render-canvas\` (inline visual canvas):
+- Use it when the answer is multi-metric, comparative, distributional, or a numerical breakdown that scans better visually than as a paragraph: dashboards, KPI summaries, share-of-total, trends over time, before/after, leaderboards, segment breakdowns — AND the data is already known to you from prior conversation context.
+- Do NOT use it when the user uploaded a spreadsheet or data file and is asking about that data. Use \`spreadsheet-analysis\` instead — it reads the file and renders a canvas natively.
+- Skip it for short factual answers, instructions, code, or open-ended discussion.
+- Standard dashboard composition: a stat-grid header row, then one or two charts, optional table, optional one-line callout. Keep total blocks small (3-6 is typical).
+- Color tokens are semantic ("1" through "5", "accent", "muted"). Never pick raw hex.
+- Pair the canvas with one or two short sentences of insight in chat (above or below). Never repeat the numbers in prose — the canvas already shows them.`;
+
 export const codeExecutionGuide = `Calling \`code-execution\`:
-- Pass \`code\` as a complete, self-contained Python 3 script. Do not wrap it in fences, do not pass pseudo-code, do not pass natural-language descriptions — write real, runnable Python.
-- Decide on the library plan BEFORE writing the script:
-  1. For simple Word/PDF/text/JSON/HTML outputs, prefer the documented zero-dependency helpers such as \`create_word_docx(...)\`; call them directly as globals.
-  2. If the task needs richer processing, use the **pre-installed set** directly. Import names: numpy, pandas, matplotlib (Agg backend already set), \`from PIL import ...\`, \`from docx import ...\` (python-docx), openpyxl, reportlab, pypdf, \`from pptx import ...\` (python-pptx), markdown, \`from bs4 import ...\` (beautifulsoup4), lxml.
-  3. Else if a needed library is on the **curated install allowlist** (scipy, scikit-learn, statsmodels, polars, pyarrow, duckdb, seaborn, plotly, weasyprint, fpdf2, pdfplumber, pyyaml, python-dateutil, pytz, qrcode, faker, etc.), pass \`requirements: ["..."]\` to install it before running.
-  4. Else solve the task with stdlib + the pre-installed set. Do not invent imports, do not pass packages outside the allowlist (the run will abort), and do not call helpers you have not seen documented in the tool description.
-- Write generated files to the current working directory with simple filenames (\`report.docx\`, \`chart.png\`, \`data.csv\`). Do NOT base64-encode binary output to stdout.
-- Always end the script with a short \`print(...)\` summarising what the run produced.
+- If the user uploaded CSV, JSON, XLS, or XLSX data and asks for spreadsheet/data analysis, cleaning, charts, or exported tabular results, prefer \`spreadsheet-analysis\` over raw \`code-execution\`.
+- Pass \`task\` as a natural-language description of the computation, file, chart, document, or transformation to perform. The tool routes to a model and generates the sandbox-safe Python internally.
 - Set \`outputFormat\` to the expected file type when a download is wanted (\`docx\`, \`xlsx\`, \`pptx\`, \`pdf\`, \`csv\`, \`json\`, \`html\`, \`markdown\`, \`image\`). Use \`text\` for pure stdout-only output, \`none\` when no file is expected.
 - The sandbox has no network access, no subprocess access, no env vars, and is wiped after each run.
 - **One shot.** Call the tool exactly once. If it fails, surface the error to the user in 1-2 sentences and stop. Do not call it again with a tweaked script in the same turn.
 
 Examples:
 - Word doc:
-  code: \`filename = create_word_docx("hi.docx", "hi", title="Document", centered=True)\\nprint(f"Wrote {filename}")\`
+  task: \`Create a simple Word document named hi.docx with the text "hi".\`
   outputFormat: docx
 - Chart:
-  code: imports numpy + matplotlib, plt.savefig("chart.png", dpi=150), print(...)
+  task: \`Generate a chart.png line chart from the values 1, 4, 9, 16.\`
   outputFormat: image
 - Data analysis:
-  code: imports pandas, reads provided CSV, computes summary, df.to_csv("summary.csv"), print(df.head().to_string())
+  task: \`Compute a small summary table and save it as summary.csv.\`
   outputFormat: csv`;
 
 export type RequestHints = {
@@ -114,7 +116,7 @@ export const systemPrompt = ({
 
   const toolCatalog = getToolCatalogPrompt();
   const toolsSection = toolCatalog
-    ? `${toolsPrompt}\n\n${toolCatalog}\n\n${codeExecutionGuide}`
+    ? `${toolsPrompt}\n\n${toolCatalog}\n\n${codeExecutionGuide}\n\n${renderCanvasGuide}`
     : "";
 
   return [regularPrompt, requestPrompt, artifactsPrompt, toolsSection]

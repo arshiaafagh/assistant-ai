@@ -5,12 +5,26 @@ const textPartSchema = z.object({
   text: z.string().min(1).max(2000),
 });
 
-const filePartSchema = z.object({
-  type: z.enum(["file"]),
-  mediaType: z.enum(["image/jpeg", "image/png"]),
-  name: z.string().min(1).max(100),
-  url: z.string().url(),
-});
+const filePartSchema = z
+  .object({
+    type: z.enum(["file"]),
+    mediaType: z.enum([
+      "image/jpeg",
+      "image/png",
+      "text/csv",
+      "application/csv",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/json",
+    ]),
+    filename: z.string().min(1).max(512).optional(),
+    name: z.string().min(1).max(512).optional(),
+    url: z.string().url(),
+  })
+  .refine((part) => part.filename || part.name, {
+    message: "File name is required",
+    path: ["filename"],
+  });
 
 const partSchema = z.union([textPartSchema, filePartSchema]);
 

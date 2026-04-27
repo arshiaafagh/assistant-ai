@@ -52,6 +52,11 @@ function importNameFor(pipName: string): string {
   return IMPORT_NAME_BY_PIP_NAME[pipName] ?? pipName.replace(/-/g, "_");
 }
 
+function safeInputFilename(filename: string, index: number) {
+  const base = path.basename(filename).replace(/[^a-zA-Z0-9._-]/g, "_");
+  return base || `input-${index + 1}.dat`;
+}
+
 class CappedWritable extends Writable {
   private readonly _chunks: Buffer[] = [];
   private _size = 0;
@@ -193,6 +198,7 @@ print(json.dumps(broken))
 
 export async function runPythonInVercelSandbox({
   code,
+  inputFiles = [],
   runId: _runId,
   requirements = [],
 }: RunPythonInput): Promise<PythonExecutionResult> {
@@ -235,6 +241,12 @@ export async function runPythonInVercelSandbox({
       sandbox.fs.writeFile(`${WORK_DIR}/assistant_runtime.py`, PYTHON_RUNTIME),
       sandbox.fs.writeFile(`${WORK_DIR}/user_code.py`, code),
       sandbox.fs.writeFile(`${WORK_DIR}/__runner__.py`, PYTHON_BOOTSTRAP),
+      ...inputFiles.map((file, index) =>
+        sandbox.fs.writeFile(
+          `${WORK_DIR}/${safeInputFilename(file.filename, index)}`,
+          file.data
+        )
+      ),
     ]);
 
     const baseSpecs = PREINSTALLED_PYTHON_PACKAGES.map((p) =>

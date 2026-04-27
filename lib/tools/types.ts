@@ -1,6 +1,10 @@
 import type { UIMessageStreamWriter } from "ai";
 import type { Session } from "next-auth";
 import type { z } from "zod";
+import type {
+  ModelCatalogEntry,
+  ModelRoutingTask,
+} from "@/lib/ai/model-router";
 import type { ChatMessage } from "@/lib/types";
 
 // Tier system from DESIGN_PHILOSOPHY.md.
@@ -55,6 +59,28 @@ export type ToolProgressPayload = {
   timestamp: number;
 };
 
+export type ToolInputFile = {
+  name: string;
+  url: string;
+  mediaType: string;
+};
+
+export type ToolModelRoutingTask = Omit<ModelRoutingTask, "toolId"> & {
+  toolId?: string;
+};
+
+export type ToolRoutedTextRequest = {
+  task: ToolModelRoutingTask;
+  prompt: string;
+  maxTokens?: number;
+  temperature?: number;
+};
+
+export type ToolRoutedTextResult = {
+  text: string;
+  model: ModelCatalogEntry;
+};
+
 // Context passed to a tool's execute function.
 export type ToolContext = {
   // Emit a single progress event. Streams immediately to the UI.
@@ -68,6 +94,18 @@ export type ToolContext = {
   session: Session;
   // Selected chat model id (so tools can route or reuse it).
   modelId: string;
+  // Select a model for this tool's internal model work. Tool definitions
+  // should use this instead of hardcoding provider/model ids.
+  selectModelForTask: (
+    task: ToolModelRoutingTask
+  ) => Promise<ModelCatalogEntry>;
+  // Route and run one text generation call for this tool.
+  generateTextWithModelRouter: (
+    request: ToolRoutedTextRequest
+  ) => Promise<ToolRoutedTextResult>;
+  // Recent user-uploaded files from the current conversation. Tools should
+  // prefer these over asking the model to copy attachment URLs into input.
+  recentFiles: ToolInputFile[];
   // The run identifier (== tool call id). Used to correlate progress events.
   runId: string;
   // The AI SDK data stream writer, exposed for tools that need to write

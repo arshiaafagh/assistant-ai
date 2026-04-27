@@ -28,9 +28,21 @@ export const toolManifest: ToolManifestEntry[] = [
     tier: "hand-authored",
   },
   {
+    id: "spreadsheet-analysis",
+    name: "Spreadsheet analysis",
+    category: "data",
+    tier: "hand-authored",
+  },
+  {
     id: "code-execution",
     name: "Code execution",
     category: "automation",
+    tier: "hand-authored",
+  },
+  {
+    id: "render-canvas",
+    name: "Inline canvas",
+    category: "data",
     tier: "hand-authored",
   },
 ];

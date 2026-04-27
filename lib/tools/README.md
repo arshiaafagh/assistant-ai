@@ -18,8 +18,17 @@ Add `lib/tools/definitions/<your-tool-id>.ts` and export a `Tool` object that sa
 
 Patterns:
 
-- **Single-step / no orchestration** — see `definitions/summarize.ts`: wrap work in `step()` from `runtime.ts` for automatic step progress.
-- **Mastra workflow** — see `definitions/research.ts`: run a workflow registered in `lib/mastra/index.ts`. Workflows and agents can call `emitProgress` / `step` from `lib/tools/runtime.ts` so progress reaches the UI through the tool’s `AsyncLocalStorage` emitter.
+- **Single-step / no orchestration** - see `definitions/summarize.ts`: wrap work in `ctx.step()` for automatic step progress.
+- **Multi-step orchestration** - see `definitions/research.ts`: emit an up-front `plan`, wrap each meaningful unit in `ctx.step()`, and return a compact structured result.
+- **Code execution wrapper** - see `definitions/code-execution.ts`: accept a user task, route to a planning model, generate sandbox-safe Python internally, validate requirements, then execute.
+
+Model use:
+
+- Do not hardcode model ids in tools.
+- Do not use `ctx.modelId` for internal generation; it is the chat model that invoked the tool, not necessarily the best tool model.
+- Use `ctx.selectModelForTask(...)` when model selection should be shown as its own progress step.
+- Use `ctx.generateTextWithModelRouter(...)` for one-shot routed text generation.
+- If a tool runs generated code, SQL, shell-like tasks, browser automation, or another executable plan, accept the user's goal as input and generate the executable plan inside the tool after routing. Do not ask the chat model to pass executable code directly.
 
 ## 2. Register the tool (server)
 
@@ -40,6 +49,8 @@ This file is **client-safe** (no server-only imports). The chat UI uses it for l
 
 - **`ctx.emit(event)`** — stream a `ToolProgressEvent` (e.g. `plan`, `step`, `log`, `artifact`, `completed`).
 - **`ctx.step({ id, title }, fn)`** — wrap async work; emits step lifecycle for the UI.
+- **`ctx.selectModelForTask(task)`** — choose a configured model from `lib/ai/model-router.ts` for this tool's internal model work.
+- **`ctx.generateTextWithModelRouter(request)`** — select a model and run one routed text generation call.
 - **`ctx.dataStream`** — for writing other UI stream parts (rare; code execution uses it for files).
 
 ## Checklist
@@ -54,3 +65,81 @@ No change is required in the chat API route beyond what the registry already doe
 ## Code execution tool notes
 
 See `definitions/code-execution.ts` and `code-execution/` for sandbox, quotas, and storage.
+
+## Specialized wrappers over code execution
+
+For domain tools such as spreadsheet analysis, keep the sandbox runner, package
+policy, quotas, and generated-file storage in `code-execution/`, then expose a
+thin model-facing tool with a narrower schema. See `docs/tool-orchestration.md`
+and `definitions/spreadsheet-analysis.ts`.
+
+# Adding a new tool skill
+
+Tool skills are markdown playbooks that get injected into a tool's planning
+prompt **only when relevant**. They live in `tool-skills/<id>/SKILL.md`. The
+resolver in `lib/tools/skills/index.ts` is **generic** — it never references
+specific skill ids. Skills are self-describing via YAML frontmatter, so adding
+or changing a skill is a content-only change.
+
+## 1. Create the folder
+
+`tool-skills/<your-skill-id>/SKILL.md`. The folder name is the skill id.
+
+## 2. Write the frontmatter
+
+```yaml
+---
+name: your-skill-name
+description: "One-line description shown to skill-aware tools."
+applies_to:
+  tools: [code-execution, spreadsheet-analysis]
+  default_for_tools: []
+  output_formats: [pdf, image]
+  match_regex: "\\b(diagram|flowchart|architecture)\\b"
+---
+```
+
+| Field | Purpose |
+| --- | --- |
+| `tools` | Tools that may receive this skill. Must match registered tool ids. |
+| `default_for_tools` | Subset of `tools` that **always** receive it (no goal/output check). Use sparingly. |
+| `output_formats` | Lower-case output hints (e.g. `xlsx`, `pdf`, `html`). The skill attaches when the tool's `outputHint` matches. |
+| `match_regex` | Optional case-insensitive regex against `${goal}\n${outputHint}`. Use as a fallback when there's no clean output hint. |
+
+A skill attaches when **(a)** the tool is in `default_for_tools`, **OR**
+**(b)** the tool is in `tools` AND (`output_formats` matches OR `match_regex`
+matches).
+
+## 3. Write the body
+
+Everything below the frontmatter is the skill markdown injected into the
+tool's planner prompt via `formatToolSkillsForPrompt(...)`. Keep the body
+focused, runtime-aware, and free of references to assets/scripts the sandbox
+cannot access.
+
+## 4. Use it from a tool (one line)
+
+Inside the tool's `execute`, call `resolveToolSkills`:
+
+```ts
+import { resolveToolSkills } from "@/lib/tools/skills";
+
+const selectedSkills = await ctx.step(
+  { id: "skills", title: "Select tool skills" },
+  () => resolveToolSkills({ context: ctx, goal, outputHint, toolId: "<your-tool-id>" })
+);
+```
+
+Then pass `selectedSkills` into your planner prompt and call
+`formatToolSkillsForPrompt(selectedSkills)`.
+
+That's it. No edits to the resolver are required when adding new skills or new
+skill-aware tools.
+
+## Skill checklist
+
+- [ ] `tool-skills/<id>/SKILL.md` exists.
+- [ ] Frontmatter contains a valid `applies_to:` block.
+- [ ] Body is sandbox-safe and references only available packages/helpers.
+- [ ] If a new tool consumes skills, it calls `resolveToolSkills` and
+      `formatToolSkillsForPrompt` in its planner.

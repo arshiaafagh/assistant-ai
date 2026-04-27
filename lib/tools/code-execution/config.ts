@@ -83,6 +83,7 @@ export const INSTALLABLE_PYTHON_PACKAGES: readonly string[] = [
   "polars",
   "pyarrow",
   "duckdb",
+  "xlrd",
   // Plotting + viz
   "seaborn",
   "plotly",

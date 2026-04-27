@@ -1,93 +1,29 @@
 import "server-only";
 
 import { z } from "zod";
+import { resolveToolSkills } from "@/lib/tools/skills";
 import { storeGeneratedFiles } from "../code-execution/blob-storage";
 import {
   CODE_EXECUTION_LIMITS,
-  PREINSTALLED_PYTHON_PACKAGES,
   validatePackageName,
 } from "../code-execution/config";
+import { reviewGeneratedFileExposure } from "../code-execution/file-exposure";
+import {
+  codeExecutionOutputFormats,
+  outputFormatRequiresFile,
+  planCodeExecutionScript,
+} from "../code-execution/planner";
 import { getCodeRunner } from "../code-execution/python-runner";
 import { acquireSlot, checkDailyQuota } from "../code-execution/quota";
 import type { Tool } from "../types";
 
-const outputFormats: [
-  "docx",
-  "xlsx",
-  "pptx",
-  "pdf",
-  "csv",
-  "json",
-  "html",
-  "markdown",
-  "image",
-  "text",
-  "none",
-] = [
-  "docx",
-  "xlsx",
-  "pptx",
-  "pdf",
-  "csv",
-  "json",
-  "html",
-  "markdown",
-  "image",
-  "text",
-  "none",
-];
-
-// Pip distribution name → Python import name. Surfaced to the model so it
-// writes correct imports the first time (e.g. python-docx is `import docx`,
-// Pillow is `from PIL import ...`). Keep in sync with sandbox-runner.ts.
-const PREINSTALLED_IMPORT_NAMES: Record<string, string> = {
-  numpy: "numpy",
-  pandas: "pandas",
-  matplotlib: "matplotlib",
-  Pillow: "PIL",
-  "python-docx": "docx",
-  openpyxl: "openpyxl",
-  reportlab: "reportlab",
-  pypdf: "pypdf",
-  "python-pptx": "pptx",
-  markdown: "markdown",
-  beautifulsoup4: "bs4",
-  lxml: "lxml",
-};
-
-const PREINSTALLED_CATALOG_LINES = PREINSTALLED_PYTHON_PACKAGES.map(
-  (p) =>
-    `- ${p.name} (\`import ${PREINSTALLED_IMPORT_NAMES[p.name] ?? p.name}\`) — ${p.reason}`
-).join("\n");
-
-const TOOL_DESCRIPTION = `Run Python 3 in an isolated sandbox to compute results, transform data, or produce downloadable files. Always pick a path the sandbox already supports and run the script ONCE; if it fails, report the failure rather than retrying with a variant.
-
-Library policy:
-- Simple Word/PDF/text/JSON/HTML outputs — prefer the zero-dependency helpers documented below; call them directly as globals.
-- Pre-installed packages — use these directly with the import names below. No need to list them in \`requirements\`:
-${PREINSTALLED_CATALOG_LINES}
-- On-demand packages — pass \`requirements: ["scipy", ...]\` from the curated install allowlist. Unknown / typo-squat names abort the run before install.
-- Anything outside both lists — code around it using stdlib + the pre-installed set. Do not invent helpers, and do not request packages that aren't on the allowlist.
-
-Sandbox rules:
-- Network, subprocess, env access, and stdin are blocked at runtime; install access is only available before user code starts.
-- Write generated files to the current working directory with simple filenames (e.g. "report.docx", "chart.png"). Files saved anywhere else are still captured into outputs/ via a redirector, but stick to relative names.
-- Always end the script with a short \`print(...)\` summarising what was created.
-- For zero-dependency outputs the runtime exposes helpers (signatures are exact):
-  - \`create_word_docx(filename: str, text: str, *, title: str = "Document", centered: bool = True) -> str\`
-  - \`create_text_pdf(filename: str, title: str, body: str) -> str\`
-  - \`create_html_file(filename: str, title: str, body_html: str) -> str\`
-  - \`write_text_file(filename: str, content: str) -> str\`
-  - \`write_json_file(filename: str, data) -> str\`
-  - \`write_binary_file(filename: str, data: bytes) -> str\`
-
-When to use: any time the user asks for a downloadable / generated file (Word doc, Excel, PowerPoint, PDF, CSV, chart, image), data analysis on uploaded or sample data, calculations, or transformations that benefit from running real Python.`;
+const TOOL_DESCRIPTION =
+  "Route a user task to a code-capable model, generate one sandbox-safe Python script, execute it, and return stdout plus any downloadable files.";
 
 export const codeExecutionTool: Tool<
   z.ZodObject<{
-    code: z.ZodString;
-    requirements: z.ZodOptional<z.ZodArray<z.ZodString>>;
-    outputFormat: z.ZodOptional<z.ZodEnum<typeof outputFormats>>;
+    task: z.ZodString;
+    outputFormat: z.ZodOptional<z.ZodEnum<typeof codeExecutionOutputFormats>>;
     summary: z.ZodOptional<z.ZodString>;
   }>
 > = {
@@ -99,25 +35,18 @@ export const codeExecutionTool: Tool<
   category: "automation",
   tier: "hand-authored",
   inputSchema: z.object({
-    code: z
+    task: z
       .string()
       .min(1)
-      .max(CODE_EXECUTION_LIMITS.codeMaxChars)
+      .max(CODE_EXECUTION_LIMITS.promptMaxChars)
       .describe(
-        "Self-contained Python 3 source. Write outputs as files in the current working directory using simple filenames. Network and subprocess access are blocked. Pre-installed: pandas, numpy, matplotlib (Agg), python-docx, openpyxl, reportlab, Pillow, python-pptx, pypdf, markdown, beautifulsoup4, lxml. Request more via 'requirements'."
-      ),
-    requirements: z
-      .array(z.string().min(1).max(64))
-      .max(CODE_EXECUTION_LIMITS.maxOnDemandPackages)
-      .optional()
-      .describe(
-        "Optional pip packages to install before running. Must come from the curated install allowlist; unknown packages cause the run to fail fast."
+        "Natural-language description of the computation, file, chart, document, or transformation to perform. The tool will route to an appropriate model to generate sandbox-safe Python."
       ),
     outputFormat: z
-      .enum(outputFormats)
+      .enum(codeExecutionOutputFormats)
       .optional()
       .describe(
-        "Hint for the expected output type. Used to validate that the run actually produced a file when one is expected."
+        "Hint for the expected output type. Use text for stdout-only answers, none when no output file is expected."
       ),
     summary: z
       .string()
@@ -127,51 +56,99 @@ export const codeExecutionTool: Tool<
         "One-line description of what this run is doing, shown to the user as the step subtitle."
       ),
   }),
-  execute: async ({ code, requirements, outputFormat, summary }, ctx) => {
+  execute: async ({ outputFormat, summary, task }, ctx) => {
     const userId = ctx.session.user.id;
-
-    const validatedRequirements: string[] = [];
-    const rejectedRequirements: { name: string; reason: string }[] = [];
-    for (const raw of requirements ?? []) {
-      const result = validatePackageName(raw);
-      if (result.ok) {
-        validatedRequirements.push(result.canonical);
-      } else {
-        rejectedRequirements.push({ name: raw, reason: result.reason });
-      }
-    }
-
-    if (rejectedRequirements.length > 0) {
-      throw new Error(
-        `Refused to install unsafe / unknown packages: ${rejectedRequirements
-          .map((r) => `${r.name} (${r.reason})`)
-          .join(
-            "; "
-          )}. Choose from the install allowlist or use the pre-installed set.`
-      );
-    }
 
     await checkDailyQuota(userId);
     const release = await acquireSlot(userId);
 
     const plan = [
+      { id: "route", title: "Select code model" },
+      { id: "skills", title: "Select tool skills" },
+      { id: "plan", title: "Plan Python script" },
       { id: "execute", title: "Run Python" },
+      { id: "review", title: "Review generated files" },
       { id: "store", title: "Store generated files" },
     ];
     ctx.emit({ kind: "plan", steps: plan });
 
     try {
+      const selectedModel = await ctx.step(
+        {
+          id: "route",
+          title: "Select code model",
+          detail: "Choosing from model catalog",
+        },
+        () =>
+          ctx.selectModelForTask({
+            taskType: "python-script-planning",
+            goal: task,
+            preferredQualities: [
+              "code generation",
+              "Python generation",
+              "debugging",
+              "structured outputs",
+            ],
+            constraints: [
+              "must generate one sandbox-safe Python script",
+              `requested output format: ${outputFormat ?? "infer"}`,
+            ],
+          })
+      );
+
+      const selectedSkills = await ctx.step(
+        {
+          id: "skills",
+          title: "Select tool skills",
+          detail: "Checking repo-local tool skills",
+        },
+        () =>
+          resolveToolSkills({
+            context: ctx,
+            goal: task,
+            outputHint: outputFormat,
+            toolId: "code-execution",
+          })
+      );
+
+      const scriptPlan = await ctx.step(
+        {
+          id: "plan",
+          title: "Plan Python script",
+          detail:
+            selectedSkills.length > 0
+              ? `${selectedModel.label}; ${selectedSkills.length} skill(s)`
+              : selectedModel.label,
+        },
+        () =>
+          planCodeExecutionScript({
+            model: selectedModel,
+            outputFormat,
+            skills: selectedSkills,
+            task,
+          })
+      );
+
+      const validatedRequirements = validateRequirements(
+        scriptPlan.requirements
+      );
+      const expectedOutputFormat =
+        outputFormat ?? scriptPlan.expectedOutputFormat;
+
       const execution = await ctx.step(
         {
           id: "execute",
           title: "Run Python",
           detail:
             summary ??
-            (outputFormat ? `Producing ${outputFormat}` : "Executing"),
+            scriptPlan.summary ??
+            (expectedOutputFormat
+              ? `Producing ${expectedOutputFormat}`
+              : "Executing"),
         },
         async () =>
           getCodeRunner()({
-            code,
+            code: scriptPlan.code,
             runId: ctx.runId,
             requirements: validatedRequirements,
           })
@@ -197,29 +174,51 @@ export const codeExecutionTool: Tool<
           `Python execution failed (exit ${execution.exitCode}). ${detail}${installNote}`
         );
       }
-      if (
-        outputFormat &&
-        outputFormat !== "none" &&
-        execution.files.length === 0
-      ) {
+      if (scriptPlan.requiresFile && execution.files.length === 0) {
         throw new Error(
-          `Run completed but produced no ${outputFormat} file. Make sure the script writes the file to the current directory using a simple filename.`
+          `Run completed but produced no file even though the planner decided a durable file was needed: ${scriptPlan.fileDecisionReason}`
         );
       }
+
+      const exposure = await ctx.step(
+        {
+          id: "review",
+          title: "Review generated files",
+          detail:
+            execution.files.length > 0
+              ? `${execution.files.length} generated file(s)`
+              : "No generated files",
+        },
+        () =>
+          reviewGeneratedFileExposure({
+            context: ctx,
+            executionStderr: execution.stderr,
+            executionStdout: execution.stdout,
+            explicitFileRequest: outputFormatRequiresFile(outputFormat),
+            files: execution.files,
+            outputHint: expectedOutputFormat,
+            plannerFileDecision: {
+              requiresFile: scriptPlan.requiresFile,
+              reason: scriptPlan.fileDecisionReason,
+            },
+            toolId: "code-execution",
+            userGoal: task,
+          })
+      );
 
       const stored = await ctx.step(
         {
           id: "store",
           title: "Store generated files",
           detail:
-            execution.files.length > 0
-              ? `${execution.files.length} file(s) within size limits`
+            exposure.exposedFiles.length > 0
+              ? `${exposure.exposedFiles.length} exposed file(s)`
               : "No files",
         },
         async () => {
           try {
             return await storeGeneratedFiles({
-              files: execution.files,
+              files: exposure.exposedFiles,
               userId,
               runId: ctx.runId,
             });
@@ -256,6 +255,15 @@ export const codeExecutionTool: Tool<
         summary: trimForResult(execution.stdout.trim(), 2000),
         stderr: trimForResult(execution.stderr.trim(), 800),
         files: stored,
+        hiddenFiles: exposure.hiddenFiles,
+        fileDecision: exposure.fileDecision,
+        skills: selectedSkills.map((skill) => ({
+          name: skill.name,
+          reason: skill.reason,
+        })),
+        model: selectedModel.id,
+        modelProvider: selectedModel.provider,
+        generatedCodeChars: scriptPlan.code.length,
         installed: execution.installed,
         installFailures: execution.installFailures,
         limits: {
@@ -273,6 +281,31 @@ export const codeExecutionTool: Tool<
     }
   },
 };
+
+function validateRequirements(requirements: string[]) {
+  const validated: string[] = [];
+  const rejected: { name: string; reason: string }[] = [];
+  for (const raw of requirements) {
+    const result = validatePackageName(raw);
+    if (result.ok) {
+      validated.push(result.canonical);
+    } else {
+      rejected.push({ name: raw, reason: result.reason });
+    }
+  }
+
+  if (rejected.length > 0) {
+    throw new Error(
+      `Selected code model requested unsupported Python packages: ${rejected
+        .map((r) => `${r.name} (${r.reason})`)
+        .join(
+          "; "
+        )}. Choose from the install allowlist or use the pre-installed set.`
+    );
+  }
+
+  return validated;
+}
 
 function trimForResult(value: string, maxChars: number) {
   if (value.length <= maxChars) {

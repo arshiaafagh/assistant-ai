@@ -23,6 +23,44 @@ export type ChatModel = {
   reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high";
 };
 
+export const FALLBACK_MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
+  "deepseek/deepseek-v3.2": {
+    tools: true,
+    vision: false,
+    reasoning: false,
+  },
+  "mistral/codestral": {
+    tools: true,
+    vision: false,
+    reasoning: false,
+  },
+  "mistral/mistral-small": {
+    tools: true,
+    vision: true,
+    reasoning: false,
+  },
+  "moonshotai/kimi-k2.5": {
+    tools: true,
+    vision: false,
+    reasoning: false,
+  },
+  "openai/gpt-oss-20b": {
+    tools: false,
+    vision: false,
+    reasoning: true,
+  },
+  "openai/gpt-oss-120b": {
+    tools: false,
+    vision: false,
+    reasoning: true,
+  },
+  "xai/grok-4.1-fast-non-reasoning": {
+    tools: true,
+    vision: false,
+    reasoning: false,
+  },
+};
+
 export const chatModels: ChatModel[] = [
   {
     id: "deepseek/deepseek-v3.2",
@@ -88,7 +126,14 @@ export async function getCapabilities(): Promise<
           { next: { revalidate: 86_400 } }
         );
         if (!res.ok) {
-          return [model.id, { tools: false, vision: false, reasoning: false }];
+          return [
+            model.id,
+            FALLBACK_MODEL_CAPABILITIES[model.id] ?? {
+              tools: false,
+              vision: false,
+              reasoning: false,
+            },
+          ];
         }
 
         const json = await res.json();
@@ -102,17 +147,25 @@ export async function getCapabilities(): Promise<
         const inputModalities = new Set(
           json.data?.architecture?.input_modalities ?? []
         );
+        const fallback = FALLBACK_MODEL_CAPABILITIES[model.id];
 
         return [
           model.id,
           {
-            tools: params.has("tools"),
-            vision: inputModalities.has("image"),
-            reasoning: params.has("reasoning"),
+            tools: params.has("tools") || fallback?.tools || false,
+            vision: inputModalities.has("image") || fallback?.vision || false,
+            reasoning: params.has("reasoning") || fallback?.reasoning || false,
           },
         ];
       } catch {
-        return [model.id, { tools: false, vision: false, reasoning: false }];
+        return [
+          model.id,
+          FALLBACK_MODEL_CAPABILITIES[model.id] ?? {
+            tools: false,
+            vision: false,
+            reasoning: false,
+          },
+        ];
       }
     })
   );
