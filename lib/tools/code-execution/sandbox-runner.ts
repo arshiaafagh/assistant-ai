@@ -1,13 +1,18 @@
 import "server-only";
 
-import path from "node:path";
-import { Writable } from "node:stream";
 import { Sandbox } from "@vercel/sandbox";
 import {
-  ALLOWED_OUTPUT_EXTENSIONS,
   CODE_EXECUTION_LIMITS,
   PREINSTALLED_PYTHON_PACKAGES,
 } from "./config";
+import {
+  CappedWritable,
+  type CollectedFile,
+  collectFromWorkDir,
+  collectSandboxOutputFiles,
+  safeInputFilename,
+  truncate,
+} from "./output-collector";
 import type { PythonExecutionResult, RunPythonInput } from "./python-runner";
 import { PYTHON_BOOTSTRAP, PYTHON_RUNTIME } from "./python-runner";
 
@@ -52,35 +57,6 @@ function importNameFor(pipName: string): string {
   return IMPORT_NAME_BY_PIP_NAME[pipName] ?? pipName.replace(/-/g, "_");
 }
 
-function safeInputFilename(filename: string, index: number) {
-  const base = path.basename(filename).replace(/[^a-zA-Z0-9._-]/g, "_");
-  return base || `input-${index + 1}.dat`;
-}
-
-class CappedWritable extends Writable {
-  private readonly _chunks: Buffer[] = [];
-  private _size = 0;
-  private readonly maxBytes: number;
-
-  constructor(maxBytes: number) {
-    super();
-    this.maxBytes = maxBytes;
-  }
-
-  override _write(chunk: Buffer, _enc: BufferEncoding, cb: () => void) {
-    const remaining = this.maxBytes - this._size;
-    if (remaining > 0) {
-      const slice = chunk.subarray(0, Math.min(chunk.length, remaining));
-      this._chunks.push(slice);
-      this._size += slice.length;
-    }
-    cb();
-  }
-
-  text(): string {
-    return Buffer.concat(this._chunks).toString("utf-8");
-  }
-}
 
 function pipSpec(name: string, pin?: string): string {
   return pin ? `${name}==${pin}` : name;
@@ -385,7 +361,30 @@ export async function runPythonInVercelSandbox({
       clearTimeout(timer);
     }
 
-    const files = timedOut ? [] : await collectSandboxOutputFiles(sandbox);
+    let files: CollectedFile[] = [];
+    if (!timedOut) {
+      files = await collectSandboxOutputFiles(sandbox, `${WORK_DIR}/outputs`);
+
+      // Safety net: many Python file libraries (python-docx, openpyxl,
+      // python-pptx, reportlab) save through zipfile/io.open which bypass
+      // our safe_open redirect. Recover any allowlisted file the script
+      // wrote directly to the working directory.
+      if (files.length === 0) {
+        files = await collectFromWorkDir(
+          sandbox,
+          WORK_DIR,
+          new Set([
+            "user_code.py",
+            "assistant_runtime.py",
+            "__runner__.py",
+            "__pycache__",
+            ...inputFiles.map((file, index) =>
+              safeInputFilename(file.filename, index)
+            ),
+          ])
+        );
+      }
+    }
 
     return {
       code,
@@ -399,100 +398,5 @@ export async function runPythonInVercelSandbox({
     };
   } finally {
     await sandbox.stop().catch(() => undefined);
-  }
-}
-
-function truncate(value: string, max: number): string {
-  if (value.length <= max) {
-    return value.trim();
-  }
-  return `${value.slice(0, max).trim()}…`;
-}
-
-async function collectSandboxOutputFiles(
-  sandbox: Sandbox
-): Promise<PythonExecutionResult["files"]> {
-  const outputsDir = `${WORK_DIR}/outputs`;
-
-  const exists = await sandbox.fs.exists(outputsDir);
-  if (!exists) {
-    return [];
-  }
-
-  const entries = await sandbox.fs.readdir(outputsDir).catch(() => []);
-  const files: PythonExecutionResult["files"] = [];
-  let totalBytes = 0;
-
-  for (const name of entries) {
-    const ext = path.extname(name).toLowerCase();
-    if (!ALLOWED_OUTPUT_EXTENSIONS.has(ext)) {
-      continue;
-    }
-
-    const filePath = `${outputsDir}/${name}`;
-    const info = await sandbox.fs.stat(filePath).catch(() => null);
-    if (!info) {
-      continue;
-    }
-    if (info.size > CODE_EXECUTION_LIMITS.maxOutputFileBytes) {
-      continue;
-    }
-    if (totalBytes + info.size > CODE_EXECUTION_LIMITS.maxTotalOutputBytes) {
-      continue;
-    }
-    if (files.length >= CODE_EXECUTION_LIMITS.maxOutputFiles) {
-      break;
-    }
-
-    const data = await sandbox.fs.readFile(filePath).catch(() => null);
-    if (!data) {
-      continue;
-    }
-
-    totalBytes += info.size;
-    files.push({
-      filename: name,
-      path: filePath,
-      mediaType: mediaTypeFor(name),
-      size: info.size,
-      data,
-    });
-  }
-
-  return files;
-}
-
-function mediaTypeFor(filename: string): string {
-  const ext = path.extname(filename).toLowerCase();
-  switch (ext) {
-    case ".csv":
-      return "text/csv";
-    case ".docx":
-      return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    case ".html":
-      return "text/html";
-    case ".jpeg":
-    case ".jpg":
-      return "image/jpeg";
-    case ".json":
-      return "application/json";
-    case ".md":
-      return "text/markdown";
-    case ".pdf":
-      return "application/pdf";
-    case ".png":
-      return "image/png";
-    case ".pptx":
-      return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-    case ".svg":
-      return "image/svg+xml";
-    case ".xlsx":
-      return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    case ".xml":
-      return "application/xml";
-    case ".zip":
-      return "application/zip";
-    default:
-      return "text/plain";
   }
 }

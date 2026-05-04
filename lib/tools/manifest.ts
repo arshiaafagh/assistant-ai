@@ -35,7 +35,7 @@ export const toolManifest: ToolManifestEntry[] = [
   },
   {
     id: "code-execution",
-    name: "Code execution",
+    name: "Linux execution",
     category: "automation",
     tier: "hand-authored",
   },

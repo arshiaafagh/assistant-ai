@@ -11,7 +11,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { ALLOWED_OUTPUT_EXTENSIONS, CODE_EXECUTION_LIMITS } from "./config";
 
 export type GeneratedFile = {
@@ -54,6 +53,7 @@ import builtins
 import html
 import os
 import pathlib
+import tempfile
 import textwrap
 import zipfile
 
@@ -66,6 +66,17 @@ _PACKAGE_ROOT = os.environ.get("ASSISTANT_PACKAGES_DIR")
 _READ_ROOTS = [CWD, OUTPUT_DIR.resolve()]
 if _PACKAGE_ROOT:
     _READ_ROOTS.append(pathlib.Path(_PACKAGE_ROOT).resolve())
+# In the sandbox (non-strict mode) the microVM is the real isolation
+# boundary. Libraries like openpyxl write to NamedTemporaryFile and then
+# re-open the file to stream it into a zip archive — that round-trip
+# resolves to /tmp/tmpXXXX, which is outside CWD and PACKAGE_ROOT. Allow
+# system temp reads here so common save paths (.xlsx, .pdf, pandas
+# engines, etc.) actually work. The host runner stays strict.
+if not _STRICT_IMPORTS:
+    try:
+        _READ_ROOTS.append(pathlib.Path(tempfile.gettempdir()).resolve())
+    except OSError:
+        pass
 
 _real_open = builtins.open
 _real_import = builtins.__import__
@@ -328,7 +339,7 @@ import pathlib
 import resource
 import sys
 
-resource.setrlimit(resource.RLIMIT_CPU, (45, 45))
+resource.setrlimit(resource.RLIMIT_CPU, (55, 55))
 resource.setrlimit(resource.RLIMIT_FSIZE, (32 * 1024 * 1024, 32 * 1024 * 1024))
 try:
     resource.setrlimit(resource.RLIMIT_AS, (1024 * 1024 * 1024, 1024 * 1024 * 1024))
@@ -524,10 +535,6 @@ export async function runPythonInSandbox({
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}
-
-export function localFileUrl(filePath: string) {
-  return pathToFileURL(filePath).toString();
 }
 
 export function getCodeRunner(): (

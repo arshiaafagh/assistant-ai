@@ -13,12 +13,12 @@ import {
   outputFormatRequiresFile,
   planCodeExecutionScript,
 } from "../code-execution/planner";
-import { getCodeRunner } from "../code-execution/python-runner";
+import { getScriptRunner } from "../code-execution/script-runner";
 import { acquireSlot, checkDailyQuota } from "../code-execution/quota";
 import type { Tool } from "../types";
 
 const TOOL_DESCRIPTION =
-  "Route a user task to a code-capable model, generate one sandbox-safe Python script, execute it, and return stdout plus any downloadable files.";
+  "Execute a Linux script (bash, Python, or Node.js) inside an isolated sandbox to automate any task: document generation, media conversion, data analysis, image processing, archive packaging, JSON transformation, and more.";
 
 export const codeExecutionTool: Tool<
   z.ZodObject<{
@@ -28,10 +28,10 @@ export const codeExecutionTool: Tool<
   }>
 > = {
   id: "code-execution",
-  name: "Code execution",
+  name: "Linux execution",
   description: TOOL_DESCRIPTION,
   whenToUse:
-    "Generate downloadable files (Word, Excel, PowerPoint, PDF, charts), run data analysis, or perform calculations that need real Python.",
+    "Use for any task that benefits from running real code: generate downloadable files (Word, Excel, PowerPoint, PDF, CSV, HTML), convert between formats (Markdown→PDF via pandoc, video/audio via ffmpeg, images via ImageMagick), run data analysis or calculations, process JSON with jq, create archives, or perform any multi-step shell pipeline. Prefer this tool over prose whenever the user needs a concrete, downloadable artifact or a computation the model cannot do inline.",
   category: "automation",
   tier: "hand-authored",
   inputSchema: z.object({
@@ -40,7 +40,7 @@ export const codeExecutionTool: Tool<
       .min(1)
       .max(CODE_EXECUTION_LIMITS.promptMaxChars)
       .describe(
-        "Natural-language description of the computation, file, chart, document, or transformation to perform. The tool will route to an appropriate model to generate sandbox-safe Python."
+        "Natural-language description of the task. The tool will choose the best language (bash, Python, or Node.js) and generate the script internally."
       ),
     outputFormat: z
       .enum(codeExecutionOutputFormats)
@@ -63,10 +63,10 @@ export const codeExecutionTool: Tool<
     const release = await acquireSlot(userId);
 
     const plan = [
-      { id: "route", title: "Select code model" },
+      { id: "route", title: "Select model" },
       { id: "skills", title: "Select tool skills" },
-      { id: "plan", title: "Plan Python script" },
-      { id: "execute", title: "Run Python" },
+      { id: "plan", title: "Plan script" },
+      { id: "execute", title: "Run script" },
       { id: "review", title: "Review generated files" },
       { id: "store", title: "Store generated files" },
     ];
@@ -76,7 +76,7 @@ export const codeExecutionTool: Tool<
       const selectedModel = await ctx.step(
         {
           id: "route",
-          title: "Select code model",
+          title: "Select model",
           detail: "Choosing from model catalog",
         },
         () =>
@@ -85,12 +85,13 @@ export const codeExecutionTool: Tool<
             goal: task,
             preferredQualities: [
               "code generation",
+              "bash scripting",
               "Python generation",
               "debugging",
               "structured outputs",
             ],
             constraints: [
-              "must generate one sandbox-safe Python script",
+              "must generate one complete runnable script (bash, python, or node)",
               `requested output format: ${outputFormat ?? "infer"}`,
             ],
           })
@@ -114,7 +115,7 @@ export const codeExecutionTool: Tool<
       const scriptPlan = await ctx.step(
         {
           id: "plan",
-          title: "Plan Python script",
+          title: "Plan script",
           detail:
             selectedSkills.length > 0
               ? `${selectedModel.label}; ${selectedSkills.length} skill(s)`
@@ -129,16 +130,25 @@ export const codeExecutionTool: Tool<
           })
       );
 
-      const validatedRequirements = validateRequirements(
-        scriptPlan.requirements
-      );
+      const validatedRequirements =
+        scriptPlan.language === "python"
+          ? validateRequirements(scriptPlan.requirements)
+          : assertNoRequirements(scriptPlan.requirements, scriptPlan.language);
+
       const expectedOutputFormat =
         outputFormat ?? scriptPlan.expectedOutputFormat;
+
+      const langLabel =
+        scriptPlan.language === "bash"
+          ? "Bash"
+          : scriptPlan.language === "node"
+            ? "Node.js"
+            : "Python";
 
       const execution = await ctx.step(
         {
           id: "execute",
-          title: "Run Python",
+          title: `Run ${langLabel}`,
           detail:
             summary ??
             scriptPlan.summary ??
@@ -147,16 +157,33 @@ export const codeExecutionTool: Tool<
               : "Executing"),
         },
         async () =>
-          getCodeRunner()({
+          getScriptRunner()({
+            language: scriptPlan.language,
             code: scriptPlan.code,
             runId: ctx.runId,
             requirements: validatedRequirements,
           })
       );
 
+      console.log("[CODE_EXECUTION] script finished", {
+        runId: ctx.runId,
+        language: scriptPlan.language,
+        exitCode: execution.exitCode,
+        timedOut: execution.timedOut,
+        stdoutChars: execution.stdout.length,
+        stderrChars: execution.stderr.length,
+        fileCount: execution.files.length,
+        files: execution.files.map((f) => ({
+          filename: f.filename,
+          size: f.size,
+        })),
+        plannerRequiresFile: scriptPlan.requiresFile,
+        plannerFileReason: scriptPlan.fileDecisionReason,
+      });
+
       if (execution.timedOut) {
         throw new Error(
-          `Python execution timed out after ${CODE_EXECUTION_LIMITS.timeoutMs / 1000}s.`
+          `Execution timed out after ${CODE_EXECUTION_LIMITS.timeoutMs / 1000}s.`
         );
       }
       if (execution.exitCode !== 0) {
@@ -171,12 +198,23 @@ export const codeExecutionTool: Tool<
                 .join("; ")}.`
             : "";
         throw new Error(
-          `Python execution failed (exit ${execution.exitCode}). ${detail}${installNote}`
+          `${langLabel} execution failed (exit ${execution.exitCode}). ${detail}${installNote}`
         );
       }
       if (scriptPlan.requiresFile && execution.files.length === 0) {
+        const stdoutTail = trimForResult(execution.stdout.trim(), 600);
+        const stderrTail = trimForResult(execution.stderr.trim(), 600);
+        const codePreview = trimForResult(scriptPlan.code, 1200);
+        console.warn("[CODE_EXECUTION] no file produced", {
+          runId: ctx.runId,
+          language: scriptPlan.language,
+          plannerReason: scriptPlan.fileDecisionReason,
+          stdout: stdoutTail,
+          stderr: stderrTail,
+          codePreview,
+        });
         throw new Error(
-          `Run completed but produced no file even though the planner decided a durable file was needed: ${scriptPlan.fileDecisionReason}`
+          `${langLabel} run completed (exit 0) but produced no collectable file in outputs/. Planner reason: ${scriptPlan.fileDecisionReason}.\n\nstdout: ${stdoutTail || "(empty)"}\n\nstderr: ${stderrTail || "(empty)"}\n\nThis usually means the script wrote the file to the working directory or /tmp instead of ./outputs/. Re-run with an explicit instruction to write to outputs/.`
         );
       }
 
@@ -251,7 +289,20 @@ export const codeExecutionTool: Tool<
         });
       }
 
+      if (
+        scriptPlan.systemPackages.length > 0 &&
+        execution.exitCode !== null &&
+        execution.exitCode !== 0
+      ) {
+        ctx.emit({
+          kind: "log",
+          level: "warn",
+          message: `Script declared system packages [${scriptPlan.systemPackages.join(", ")}] that may not be pre-installed in the sandbox image.`,
+        });
+      }
+
       return {
+        language: scriptPlan.language,
         summary: trimForResult(execution.stdout.trim(), 2000),
         stderr: trimForResult(execution.stderr.trim(), 800),
         files: stored,
@@ -264,6 +315,7 @@ export const codeExecutionTool: Tool<
         model: selectedModel.id,
         modelProvider: selectedModel.provider,
         generatedCodeChars: scriptPlan.code.length,
+        systemPackages: scriptPlan.systemPackages,
         installed: execution.installed,
         installFailures: execution.installFailures,
         limits: {
@@ -305,6 +357,18 @@ function validateRequirements(requirements: string[]) {
   }
 
   return validated;
+}
+
+function assertNoRequirements(
+  requirements: string[],
+  language: string
+): string[] {
+  if (requirements.length > 0) {
+    throw new Error(
+      `Planner returned pip requirements [${requirements.join(", ")}] for a ${language} script. Python packages are only valid when language is "python".`
+    );
+  }
+  return [];
 }
 
 function trimForResult(value: string, maxChars: number) {

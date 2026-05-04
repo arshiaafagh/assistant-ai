@@ -1,7 +1,7 @@
 export const CODE_EXECUTION_LIMITS = {
-  promptMaxChars: 4000,
-  codeMaxChars: 12_000,
-  timeoutMs: 30_000,
+  promptMaxChars: 8_000,
+  codeMaxChars: 24_000,
+  timeoutMs: 60_000,
   installTimeoutMs: 90_000,
   stdoutMaxBytes: 64 * 1024,
   stderrMaxBytes: 32 * 1024,
@@ -18,21 +18,47 @@ export const CODE_EXECUTION_LIMITS = {
 export const GENERATED_CODE_BLOB_PREFIX = "generated/code";
 
 export const ALLOWED_OUTPUT_EXTENSIONS = new Set([
+  // Documents
   ".csv",
   ".docx",
+  ".epub",
   ".html",
-  ".jpeg",
-  ".jpg",
   ".json",
   ".md",
+  ".odt",
   ".pdf",
-  ".png",
   ".pptx",
+  ".rtf",
   ".svg",
   ".txt",
   ".xlsx",
   ".xml",
+  // Images
+  ".gif",
+  ".ico",
+  ".jpeg",
+  ".jpg",
+  ".png",
+  ".tif",
+  ".tiff",
+  ".webp",
+  // Audio
+  ".m4a",
+  ".mp3",
+  ".ogg",
+  ".wav",
+  // Video
+  ".mov",
+  ".mp4",
+  ".webm",
+  // Archives
+  ".7z",
+  ".gz",
+  ".tar",
+  ".tgz",
   ".zip",
+  // Calendar / misc
+  ".ics",
 ]);
 
 // Pre-installed in the Vercel Sandbox on every cold-start. Keep this list
