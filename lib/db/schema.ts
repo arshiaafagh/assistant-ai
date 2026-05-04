@@ -2,15 +2,18 @@ import type { InferSelectModel } from "drizzle-orm";
 import {
   boolean,
   foreignKey,
+  index,
   integer,
   json,
   pgTable,
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { VariableDef, WorkflowStep } from "../browser-control/types";
 
 export const user = pgTable("User", {
   id: uuid("id").primaryKey().notNull().defaultRandom(),
@@ -151,3 +154,155 @@ export const generatedFile = pgTable("GeneratedFile", {
 });
 
 export type GeneratedFileRow = InferSelectModel<typeof generatedFile>;
+
+// ─── Browser Control ─────────────────────────────────────────────────────────
+
+export const browserWorkflow = pgTable(
+  "BrowserWorkflow",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    name: text("name").notNull(),
+    intentDescription: text("intentDescription").notNull(),
+    targetDomain: varchar("targetDomain", { length: 256 }).notNull(),
+    additionalDomains: json("additionalDomains")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    steps: json("steps").$type<WorkflowStep[]>().notNull(),
+    variables: json("variables")
+      .$type<VariableDef[]>()
+      .notNull()
+      .default([]),
+    source: varchar("source", {
+      enum: ["ai-discovered", "hand-authored", "self-healed"],
+    }).notNull(),
+    handAuthoredId: text("handAuthoredId"),
+    trustLevel: varchar("trustLevel", {
+      enum: ["unverified", "verified", "deprecated"],
+    })
+      .notNull()
+      .default("unverified"),
+    status: varchar("status", {
+      enum: ["active", "archived"],
+    })
+      .notNull()
+      .default("active"),
+    scope: varchar("scope", {
+      enum: ["global", "industry", "region", "user"],
+    })
+      .notNull()
+      .default("global"),
+    scopeData: json("scopeData")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    versionNumber: integer("versionNumber").notNull().default(1),
+    // Not a FK — old versions may be hard-deleted independently of the chain.
+    previousVersionId: uuid("previousVersionId"),
+    runCount: integer("runCount").notNull().default(0),
+    successCount: integer("successCount").notNull().default(0),
+    failureCount: integer("failureCount").notNull().default(0),
+    lastUsedAt: timestamp("lastUsedAt").notNull().defaultNow(),
+    createdByUserId: uuid("createdByUserId").references(() => user.id),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    domainIdx: index("BrowserWorkflow_domain_idx").on(table.targetDomain),
+    statusIdx: index("BrowserWorkflow_status_idx").on(table.status),
+    lastUsedAtIdx: index("BrowserWorkflow_lastUsedAt_idx").on(
+      table.lastUsedAt,
+    ),
+    handAuthoredIdx: index("BrowserWorkflow_handAuthored_idx").on(
+      table.handAuthoredId,
+    ),
+  }),
+);
+
+export type BrowserWorkflow = InferSelectModel<typeof browserWorkflow>;
+
+export const workflowRun = pgTable(
+  "WorkflowRun",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    workflowId: uuid("workflowId").references(() => browserWorkflow.id),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => user.id),
+    chatId: uuid("chatId").references(() => chat.id),
+    tier: varchar("tier", { enum: ["1", "2", "3"] }).notNull(),
+    outcome: varchar("outcome", {
+      enum: [
+        "success",
+        "failed",
+        "self-healed",
+        "aborted",
+        "validation-failed",
+      ],
+    }).notNull(),
+    goal: text("goal").notNull(),
+    failedStepIndex: integer("failedStepIndex"),
+    browserbaseSessionId: text("browserbaseSessionId"),
+    durationMs: integer("durationMs"),
+    errorSummary: text("errorSummary"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    workflowIdx: index("WorkflowRun_workflow_idx").on(table.workflowId),
+    userIdx: index("WorkflowRun_user_idx").on(table.userId),
+    createdAtIdx: index("WorkflowRun_createdAt_idx").on(table.createdAt),
+  }),
+);
+
+export type WorkflowRun = InferSelectModel<typeof workflowRun>;
+
+export const platformCredential = pgTable(
+  "PlatformCredential",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => user.id),
+    platformDomain: varchar("platformDomain", { length: 256 }).notNull(),
+    label: text("label").notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    iv: text("iv").notNull(),
+    authTag: text("authTag").notNull(),
+    keyVersion: integer("keyVersion").notNull().default(1),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    userPlatformUnique: uniqueIndex(
+      "PlatformCredential_user_platform_unique",
+    ).on(table.userId, table.platformDomain),
+  }),
+);
+
+export type PlatformCredential = InferSelectModel<typeof platformCredential>;
+
+export const platformSession = pgTable(
+  "PlatformSession",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => user.id),
+    platformDomain: varchar("platformDomain", { length: 256 }).notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    iv: text("iv").notNull(),
+    authTag: text("authTag").notNull(),
+    keyVersion: integer("keyVersion").notNull().default(1),
+    lastUsedAt: timestamp("lastUsedAt").notNull().defaultNow(),
+    expiresAt: timestamp("expiresAt").notNull(),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    userPlatformUnique: uniqueIndex(
+      "PlatformSession_user_platform_unique",
+    ).on(table.userId, table.platformDomain),
+    expiresAtIdx: index("PlatformSession_expiresAt_idx").on(table.expiresAt),
+  }),
+);
+
+export type PlatformSession = InferSelectModel<typeof platformSession>;

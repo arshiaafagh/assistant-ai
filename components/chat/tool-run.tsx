@@ -9,6 +9,10 @@ import {
   LoaderIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { BrowserControlPanel } from "@/components/chat/browser-control/browser-control-panel";
+import { CredentialPromptCard } from "@/components/chat/browser-control/credential-prompt-card";
+import { MfaCodePromptCard } from "@/components/chat/browser-control/mfa-code-prompt-card";
+import { UserActionCard } from "@/components/chat/browser-control/user-action-card";
 import {
   Collapsible,
   CollapsibleContent,
@@ -225,8 +229,11 @@ export function ToolRun({
 
   const [open, setOpen] = useState(true);
   const [resultOpen, setResultOpen] = useState(false);
+  const [browserPanelOpen, setBrowserPanelOpen] = useState(true);
 
   const hasResult = status === "completed" && result != null;
+  const browserState = run?.browserState;
+  const showBrowserPanel = Boolean(browserState?.liveViewUrl);
 
   return (
     <div
@@ -290,6 +297,54 @@ export function ToolRun({
                 {error}
               </div>
             )}
+
+            {showBrowserPanel && browserState ? (
+              <div className="mb-2">
+                <BrowserControlPanel
+                  browserState={browserState}
+                  isOpen={browserPanelOpen}
+                  onClose={() => setBrowserPanelOpen(false)}
+                  steps={steps}
+                />
+                {browserPanelOpen ? null : (
+                  <button
+                    className="mt-1 font-mono text-[10px] text-muted-foreground/60 hover:text-foreground"
+                    onClick={() => setBrowserPanelOpen(true)}
+                    type="button"
+                  >
+                    Show live browser
+                  </button>
+                )}
+                {browserState.credentialPrompt &&
+                !browserState.credentialPrompt.satisfied ? (
+                  <CredentialPromptCard
+                    fields={browserState.credentialPrompt.fields}
+                    label={browserState.credentialPrompt.label}
+                    platform={browserState.credentialPrompt.platform}
+                  />
+                ) : null}
+                {browserState.userInputPrompt &&
+                !browserState.userInputPrompt.satisfied &&
+                browserState.userInputPrompt.fields.some(
+                  (f) => f.name === "mfa-code"
+                ) ? (
+                  <MfaCodePromptCard
+                    label={
+                      browserState.userInputPrompt.fields.find(
+                        (f) => f.name === "mfa-code"
+                      )?.label ?? "Enter the one-time code from your device"
+                    }
+                    runId={browserState.userInputPrompt.runId}
+                  />
+                ) : null}
+                {browserState.userActionPrompt ? (
+                  <UserActionCard
+                    reason={browserState.userActionPrompt}
+                    runId={runId}
+                  />
+                ) : null}
+              </div>
+            ) : null}
 
             <FileDownloadList files={extractFiles(result)} />
 

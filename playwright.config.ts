@@ -59,6 +59,17 @@ export default defineConfig({
       },
     },
 
+    {
+      // Self-contained unit tests for browser-control internals — no app
+      // server required at runtime. Run with:
+      //   pnpm exec playwright test --project=browser-control
+      name: "browser-control",
+      testMatch: /browser-control\/.*\.test\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+      },
+    },
+
     // {
     //   name: 'firefox',
     //   use: { ...devices['Desktop Firefox'] },
@@ -90,11 +101,15 @@ export default defineConfig({
     // },
   ],
 
-  /* Run your local dev server before starting the tests */
-  webServer: {
-    command: "pnpm dev",
-    url: `${baseURL}/ping`,
-    timeout: 120 * 1000,
-    reuseExistingServer: !process.env.CI,
-  },
+  /* Run your local dev server before starting the tests.
+   * Self-contained tests (e.g., the browser-control unit project) don't hit
+   * the app server; set BROWSER_CONTROL_SKIP_WEBSERVER=1 to skip startup. */
+  webServer: process.env.BROWSER_CONTROL_SKIP_WEBSERVER
+    ? undefined
+    : {
+        command: "pnpm dev",
+        url: `${baseURL}/ping`,
+        timeout: 120 * 1000,
+        reuseExistingServer: !process.env.CI,
+      },
 });

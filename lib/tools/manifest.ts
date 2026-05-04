@@ -45,6 +45,12 @@ export const toolManifest: ToolManifestEntry[] = [
     category: "data",
     tier: "hand-authored",
   },
+  {
+    id: "web-automation",
+    name: "Web automation",
+    category: "automation",
+    tier: "browser-use",
+  },
 ];
 
 export const toolManifestById: Record<string, ToolManifestEntry> =

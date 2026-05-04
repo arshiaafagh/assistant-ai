@@ -31,6 +31,17 @@ export type ToolPlanStep = {
 // Status of an individual step at runtime.
 export type ToolStepStatus = "pending" | "running" | "done" | "failed";
 
+// Variable type used in browser-control user-input fields.
+export type VariableType = "text" | "number" | "date" | "file" | "fileArray" | "credential";
+
+// A field in a user-input request (e.g. missing workflow variable).
+export type UserInputField = {
+  name: string;
+  type: VariableType;
+  label: string;
+  required: boolean;
+};
+
 // Progress events streamed from the server during a tool run.
 // These are written to the AI SDK UI message stream as `data-tool-progress`
 // parts, identified by the run's id (which is the tool call id).
@@ -48,7 +59,16 @@ export type ToolProgressEvent =
   | { kind: "log"; level: "info" | "warn" | "error"; message: string }
   | { kind: "artifact"; mediaType: string; data: unknown }
   | { kind: "completed"; summary?: string }
-  | { kind: "failed"; error: string };
+  | { kind: "failed"; error: string }
+  // Browser-control event kinds — see lib/browser-control/
+  | { kind: "live-view"; sessionId: string; url: string; status: "open" | "closed" }
+  | { kind: "thinking"; intent: string }
+  | { kind: "browser-action"; action: string; target?: string; result?: "ok" | "failed" }
+  | { kind: "credential-required"; platform: string; label: string; fields: ("username" | "password" | "totp")[] }
+  | { kind: "user-input-required"; runId: string; fields: UserInputField[] }
+  | { kind: "user-action-required"; reason: string }
+  | { kind: "workflow-saved"; workflowId: string; trustLevel: "unverified" | "verified" }
+  | { kind: "workflow-updated"; workflowId: string; versionNumber: number };
 
 // What gets emitted by the chat route as a UI data part.
 export type ToolProgressPayload = {

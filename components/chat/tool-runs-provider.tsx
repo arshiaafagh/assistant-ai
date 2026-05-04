@@ -12,6 +12,7 @@ import type {
   ToolProgressPayload,
   ToolStepStatus,
   ToolTier,
+  UserInputField,
 } from "@/lib/tools/types";
 
 // Aggregated, render-friendly state for a single tool run, built up
@@ -28,6 +29,37 @@ export type ToolRunStep = {
 
 export type ToolRunStatus = "started" | "running" | "completed" | "failed";
 
+export type BrowserAction = {
+  action: string;
+  target?: string;
+  result?: "ok" | "failed";
+  timestamp: number;
+};
+
+export type CredentialPrompt = {
+  platform: string;
+  label: string;
+  fields: ("username" | "password" | "totp")[];
+  satisfied: boolean;
+};
+
+export type UserInputPrompt = {
+  runId: string;
+  fields: UserInputField[];
+  satisfied: boolean;
+};
+
+export type BrowserRunState = {
+  sessionId: string;
+  liveViewUrl: string;
+  viewStatus: "open" | "closed";
+  thinking: string | null;
+  actionLog: BrowserAction[];
+  credentialPrompt: CredentialPrompt | null;
+  userActionPrompt: string | null;
+  userInputPrompt: UserInputPrompt | null;
+};
+
 export type ToolRunState = {
   runId: string;
   toolId: string;
@@ -43,6 +75,8 @@ export type ToolRunState = {
   error?: string;
   startedAt: number;
   endedAt?: number;
+  // Browser-control specific state (present only for web-automation runs).
+  browserState?: BrowserRunState;
 };
 
 type ToolRunsContextValue = {
@@ -139,6 +173,101 @@ function applyEvent(
       };
 
     case "artifact":
+      return base;
+
+    case "live-view":
+      return {
+        ...base,
+        browserState: {
+          sessionId: event.sessionId,
+          liveViewUrl: event.url,
+          viewStatus: event.status,
+          thinking: base.browserState?.thinking ?? null,
+          actionLog: base.browserState?.actionLog ?? [],
+          credentialPrompt: base.browserState?.credentialPrompt ?? null,
+          userActionPrompt: base.browserState?.userActionPrompt ?? null,
+          userInputPrompt: base.browserState?.userInputPrompt ?? null,
+        },
+      };
+
+    case "thinking":
+      return {
+        ...base,
+        browserState: base.browserState
+          ? { ...base.browserState, thinking: event.intent }
+          : undefined,
+      };
+
+    case "browser-action": {
+      if (!base.browserState) {
+        return base;
+      }
+      const newAction: BrowserAction = {
+        action: event.action,
+        target: event.target,
+        result: event.result,
+        timestamp: payload.timestamp,
+      };
+      return {
+        ...base,
+        browserState: {
+          ...base.browserState,
+          thinking: null,
+          actionLog: [...base.browserState.actionLog, newAction],
+        },
+      };
+    }
+
+    case "credential-required": {
+      if (!base.browserState) {
+        return base;
+      }
+      return {
+        ...base,
+        browserState: {
+          ...base.browserState,
+          credentialPrompt: {
+            platform: event.platform,
+            label: event.label,
+            fields: event.fields,
+            satisfied: false,
+          },
+        },
+      };
+    }
+
+    case "user-action-required": {
+      if (!base.browserState) {
+        return base;
+      }
+      return {
+        ...base,
+        browserState: {
+          ...base.browserState,
+          userActionPrompt: event.reason,
+        },
+      };
+    }
+
+    case "user-input-required": {
+      if (!base.browserState) {
+        return base;
+      }
+      return {
+        ...base,
+        browserState: {
+          ...base.browserState,
+          userInputPrompt: {
+            runId: event.runId,
+            fields: event.fields,
+            satisfied: false,
+          },
+        },
+      };
+    }
+
+    case "workflow-saved":
+    case "workflow-updated":
       return base;
 
     default:

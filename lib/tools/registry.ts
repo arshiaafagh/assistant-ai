@@ -10,6 +10,7 @@ import { renderCanvasTool } from "./definitions/render-canvas";
 import { researchTool } from "./definitions/research";
 import { spreadsheetAnalysisTool } from "./definitions/spreadsheet-analysis";
 import { summarizeTool } from "./definitions/summarize";
+import { webAutomationTool } from "./definitions/web-automation";
 import { withEmitter } from "./runtime";
 import type {
   AnyTool,
@@ -29,10 +30,21 @@ export const tools: AnyTool[] = [
   spreadsheetAnalysisTool,
   codeExecutionTool,
   renderCanvasTool,
+  webAutomationTool,
 ];
 // =========================================================================
 
 export const toolsById = new Map(tools.map((t) => [t.id, t]));
+
+/**
+ * Look up a registered tool by id.
+ * Used by the browser-control orchestrator's sub-tool wrappers (Phase 5+)
+ * to call catalog tools (code-execution, research, summarize) from within
+ * a workflow without duplicating their implementation.
+ */
+export function getRegisteredToolById(id: string): AnyTool | undefined {
+  return toolsById.get(id);
+}
 
 export type ToolRegistryContext = {
   dataStream: UIMessageStreamWriter<ChatMessage>;

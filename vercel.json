@@ -4,6 +4,10 @@
     {
       "path": "/api/cron/code-execution-retention",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/browser-workflow-cleanup",
+      "schedule": "0 4 * * *"
     }
   ]
 }
