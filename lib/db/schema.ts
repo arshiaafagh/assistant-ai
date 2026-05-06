@@ -1,5 +1,6 @@
 import type { InferSelectModel } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   foreignKey,
   index,
@@ -125,7 +126,8 @@ export const stream = pgTable(
   "Stream",
   {
     id: uuid("id").notNull().defaultRandom(),
-    chatId: uuid("chatId").notNull(),
+    chatId: uuid("chatId"),
+    taskId: uuid("taskId"),
     createdAt: timestamp("createdAt").notNull(),
   },
   (table) => ({
@@ -134,6 +136,9 @@ export const stream = pgTable(
       columns: [table.chatId],
       foreignColumns: [chat.id],
     }),
+    // taskRef FK added via hand-written migration 0005 to avoid
+    // ordering issues (task table declared after stream in this file).
+    taskIdx: index("Stream_taskId_idx").on(table.taskId),
   })
 );
 
@@ -306,3 +311,190 @@ export const platformSession = pgTable(
 );
 
 export type PlatformSession = InferSelectModel<typeof platformSession>;
+
+// ─── Agentic Platform ────────────────────────────────────────────────────────
+
+/**
+ * task_schedule must be declared before task because task holds a FK to it.
+ * lastTaskId is a plain uuid (no FK) to avoid the circular dependency.
+ */
+export const taskSchedule = pgTable(
+  "task_schedule",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => user.id),
+    name: text("name").notNull(),
+    goal: text("goal").notNull(),
+    kind: varchar("kind", { enum: ["one-shot", "cron"] }).notNull(),
+    cronExpr: text("cronExpr"),
+    runAt: timestamp("runAt"),
+    timezone: text("timezone").notNull().default("UTC"),
+    enabled: boolean("enabled").notNull().default(true),
+    lastRunAt: timestamp("lastRunAt"),
+    lastTaskId: uuid("lastTaskId"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    userIdx: index("task_schedule_user_idx").on(table.userId),
+    enabledIdx: index("task_schedule_enabled_idx").on(table.enabled),
+  }),
+);
+
+export type TaskSchedule = InferSelectModel<typeof taskSchedule>;
+
+export const task = pgTable(
+  "task",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => user.id),
+    chatId: uuid("chatId").references(() => chat.id),
+    parentTaskId: uuid("parentTaskId").references(
+      (): AnyPgColumn => task.id,
+    ),
+    triggerKind: varchar("triggerKind", {
+      enum: ["chat", "schedule", "cron", "manual"],
+    }).notNull(),
+    scheduleId: uuid("scheduleId").references(() => taskSchedule.id),
+    goal: text("goal").notNull(),
+    status: varchar("status", {
+      enum: [
+        "pending",
+        "planning",
+        "awaiting_approval",
+        "running",
+        "paused",
+        "completed",
+        "failed",
+        "cancelled",
+      ],
+    })
+      .notNull()
+      .default("pending"),
+    tier: varchar("tier", { enum: ["1", "2", "3"] }),
+    approvalRequiredAt: timestamp("approvalRequiredAt"),
+    approvedAt: timestamp("approvedAt"),
+    approvedByUserId: uuid("approvedByUserId").references(() => user.id),
+    plan: json("plan"),
+    result: json("result"),
+    error: text("error"),
+    inngestRunId: text("inngestRunId"),
+    channelId: text("channelId").notNull(),
+    costUsdMicros: integer("costUsdMicros").notNull().default(0),
+    maxCostUsdMicros: integer("maxCostUsdMicros"),
+    tokensInput: integer("tokensInput").notNull().default(0),
+    tokensOutput: integer("tokensOutput").notNull().default(0),
+    startedAt: timestamp("startedAt"),
+    completedAt: timestamp("completedAt"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    userIdx: index("task_user_idx").on(table.userId),
+    chatIdx: index("task_chat_idx").on(table.chatId),
+    statusIdx: index("task_status_idx").on(table.status),
+    parentIdx: index("task_parent_idx").on(table.parentTaskId),
+    scheduleIdx: index("task_schedule_idx").on(table.scheduleId),
+    createdAtIdx: index("task_createdAt_idx").on(table.createdAt),
+  }),
+);
+
+export type Task = InferSelectModel<typeof task>;
+
+export const taskStep = pgTable(
+  "task_step",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    taskId: uuid("taskId")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    nodeId: text("nodeId").notNull(),
+    parentNodeId: text("parentNodeId"),
+    kind: varchar("kind", {
+      enum: ["plan", "tool", "subagent", "approval-gate", "synthesize"],
+    }).notNull(),
+    toolId: text("toolId"),
+    modelId: text("modelId"),
+    status: varchar("status", {
+      enum: ["pending", "running", "done", "failed", "skipped", "cancelled"],
+    })
+      .notNull()
+      .default("pending"),
+    input: json("input"),
+    output: json("output"),
+    error: text("error"),
+    tokensInput: integer("tokensInput").notNull().default(0),
+    tokensOutput: integer("tokensOutput").notNull().default(0),
+    costUsdMicros: integer("costUsdMicros").notNull().default(0),
+    attemptCount: integer("attemptCount").notNull().default(0),
+    startedAt: timestamp("startedAt"),
+    completedAt: timestamp("completedAt"),
+  },
+  (table) => ({
+    taskNodeUnique: uniqueIndex("task_step_taskId_nodeId_unique").on(
+      table.taskId,
+      table.nodeId,
+    ),
+  }),
+);
+
+export type TaskStep = InferSelectModel<typeof taskStep>;
+
+export const taskEvent = pgTable(
+  "task_event",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    taskId: uuid("taskId")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    kind: text("kind").notNull(),
+    payload: json("payload"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    taskSeqUnique: uniqueIndex("task_event_taskId_seq_unique").on(
+      table.taskId,
+      table.seq,
+    ),
+  }),
+);
+
+export type TaskEvent = InferSelectModel<typeof taskEvent>;
+
+export const taskAudit = pgTable(
+  "task_audit",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    taskId: uuid("taskId")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    actorUserId: uuid("actorUserId").references(() => user.id),
+    kind: varchar("kind", {
+      enum: [
+        "approve",
+        "deny",
+        "cancel",
+        "plan-override",
+        "cost-cap-hit",
+        "procedure-resolved",
+        "node-retry",
+        "node-skipped",
+      ],
+    }).notNull(),
+    payload: json("payload"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    taskCreatedAtIdx: index("task_audit_taskId_createdAt_idx").on(
+      table.taskId,
+      table.createdAt,
+    ),
+  }),
+);
+
+export type TaskAudit = InferSelectModel<typeof taskAudit>;

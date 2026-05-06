@@ -45,59 +45,65 @@ See PLAN.md §0.5 for full setup.
 ---
 
 ## Phase 1 — Data model + Inngest infra
-**Owner:** _unassigned_ | **Status:** Not started | **Blocks:** Everything else
+**Owner:** claude | **Status:** ✅ Complete | **Blocks:** Everything else
 
 ### Schema (`lib/db/schema.ts`)
-- [ ] `task` table (uuid PK, userId, chatId, parentTaskId, triggerKind enum, scheduleId, goal, status enum, tier, approvalRequiredAt, approvedAt, approvedByUserId, plan json, result json, error, inngestRunId, channelId, costUsdMicros, tokensInput, tokensOutput, **maxCostUsdMicros**, startedAt, completedAt, createdAt, updatedAt + indexes)
-- [ ] `task_step` table (uuid PK, taskId FK→task CASCADE, nodeId, parentNodeId, kind enum, toolId, modelId, status enum, input json, output json, error, tokensInput, tokensOutput, costUsdMicros, attemptCount, startedAt, completedAt + unique index on (taskId, nodeId))
-- [ ] `task_event` table (uuid PK, taskId FK→task CASCADE, seq int, kind text, payload json, createdAt + unique index on (taskId, seq))
-- [ ] `task_schedule` table (uuid PK, userId FK, name, goal, kind enum, cronExpr, runAt, timezone, enabled, lastRunAt, lastTaskId, createdAt, updatedAt + indexes)
-- [ ] `task_audit` table (uuid PK, taskId FK→task CASCADE, actorUserId FK→User nullable, kind enum, payload json, createdAt + index on (taskId, createdAt)) — see PLAN.md §3.8
-- [ ] Extend `Stream` table: make `chatId` nullable, add nullable `taskId` FK→task, add index on taskId
+- [x] `task` table (uuid PK, userId, chatId, parentTaskId, triggerKind enum, scheduleId, goal, status enum, tier, approvalRequiredAt, approvedAt, approvedByUserId, plan json, result json, error, inngestRunId, channelId, costUsdMicros, tokensInput, tokensOutput, **maxCostUsdMicros**, startedAt, completedAt, createdAt, updatedAt + indexes)
+- [x] `task_step` table (uuid PK, taskId FK→task CASCADE, nodeId, parentNodeId, kind enum, toolId, modelId, status enum, input json, output json, error, tokensInput, tokensOutput, costUsdMicros, attemptCount, startedAt, completedAt + unique index on (taskId, nodeId))
+- [x] `task_event` table (uuid PK, taskId FK→task CASCADE, seq int, kind text, payload json, createdAt + unique index on (taskId, seq))
+- [x] `task_schedule` table (uuid PK, userId FK, name, goal, kind enum, cronExpr, runAt, timezone, enabled, lastRunAt, lastTaskId, createdAt, updatedAt + indexes)
+- [x] `task_audit` table (uuid PK, taskId FK→task CASCADE, actorUserId FK→User nullable, kind enum, payload json, createdAt + index on (taskId, createdAt)) — see PLAN.md §3.8
+- [x] Extend `Stream` table: make `chatId` nullable, add nullable `taskId` FK→task, add index on taskId
 
 ### Migrations (`lib/db/migrations/`)
-- [ ] Run `pnpm drizzle-kit generate`, commit the generated SQL
-- [ ] **Hand-write Stream migration (4 steps from PLAN.md §1.2):** add taskId column → drop NOT NULL on chatId → backfill check (`SELECT count(*) WHERE chatId IS NULL AND taskId IS NULL` must be 0) → add `stream_owner_xor` CHECK constraint
-- [ ] Verify `pnpm db:migrate` runs clean
-- [ ] Coordination: confirm `docs/features/org-procedures/PROGRESS.md` Phase 9.1 owner has not generated their migration yet (sequence: P1 first, then P9.1 stacked on top)
+- [x] Run `pnpm drizzle-kit generate` → `0004_good_lily_hollister.sql` (all 5 new tables + Stream structural changes)
+- [x] Hand-written `0005_stream_taskid.sql`: Stream.taskId FK + `stream_owner_xor` CHECK constraint (note: the 4-step sequence from PLAN.md §1.2 is split: steps 1-2 are in 0004, step 3 is a runtime check, step 4 is in 0005)
+- [x] Both migrations registered in `lib/db/migrations/meta/_journal.json`
+- [ ] `pnpm db:migrate` clean run (requires live DB; run before applying to prod)
+- [x] Coordination: org-procedures P9.1 owner must stack their migration after these two
 
 ### Query helpers (`lib/db/queries.ts`)
-- [ ] `createTask`, `getTaskById`, `listTasksByUser`, `updateTaskStatus`, `updateTaskPlan`
-- [ ] `appendTaskEvent` (idempotent: `ON CONFLICT (taskId, seq) DO NOTHING`)
-- [ ] `getTaskEventsSince(taskId, seq)`
-- [ ] `createTaskStep`, `getTaskStep(taskId, nodeId)`, `markTaskStepRunning`, `updateTaskStep`
-- [ ] `createTaskSchedule`, `listSchedulesByUser`, `getScheduleById`, `updateSchedule`, `deleteSchedule`, `getDueSchedules(now)`
-- [ ] `appendTaskAudit({ taskId, actorUserId, kind, payload })`
-- [ ] `sumUserDailyCostMicros(userId, day)` — used by cost-cap enforcement
+- [x] `createTask`, `getTaskById`, `listTasksByUser`, `updateTaskStatus`, `updateTaskPlan`
+- [x] `appendTaskEvent` (idempotent: `ON CONFLICT (taskId, seq) DO NOTHING`)
+- [x] `getTaskEventsSince(taskId, seq)`
+- [x] `createTaskStep`, `getTaskStep(taskId, nodeId)`, `markTaskStepRunning`, `updateTaskStep`
+- [x] `createTaskSchedule`, `listSchedulesByUser`, `getScheduleById`, `updateSchedule`, `deleteSchedule`, `getDueSchedules(now)`
+- [x] `appendTaskAudit({ taskId, actorUserId, kind, payload })`
+- [x] `sumUserDailyCostMicros(userId, day)` — used by cost-cap enforcement
 
 ### Inngest scaffold
-- [ ] Install `inngest` package (`pnpm add inngest`)
-- [ ] `lib/inngest/client.ts` — `new Inngest({ id: "chatbot" })`
-- [ ] `lib/inngest/events.ts` — zod schemas for all events: `task.created`, `task.cancel`, `task.resume`, `schedule.fire`, `subagent.dispatch`
-- [ ] `lib/inngest/functions/index.ts` — function registry array
-- [ ] `app/api/inngest/route.ts` — `serve({ client, functions })`, `dynamic="force-dynamic"`, `maxDuration=300`
+- [x] Install `inngest` package (`pnpm add inngest`) — installed v4.3.0
+- [x] `lib/inngest/client.ts` — `new Inngest({ id: "chatbot" })`
+- [x] `lib/inngest/events.ts` — zod schemas for all events: `task.created`, `task.cancel`, `task.resume`, `schedule.fire`, `subagent.dispatch`
+- [x] `lib/inngest/functions/index.ts` — function registry array (populated in P3/P5)
+- [x] `app/api/inngest/route.ts` — `serve({ client, functions })`, `dynamic="force-dynamic"`, `maxDuration=300`
 
 ### Stream channel infra (`lib/streaming/channels.ts`)
-- [ ] `publishTaskEvent(taskId, evt)` — writes to Redis XADD + `task_event` table atomically
-- [ ] `readTaskEventsFromSeq(taskId, sinceSeq)` — backlog from `task_event` table
-- [ ] `subscribeRedisTaskStream(taskId, sinceSeq)` — async iterator via `XREAD BLOCK`
-- [ ] `TaskChannelEvent` type (`ToolProgressPayload | TaskLifecycleEvent`)
-- [ ] `TaskLifecycleEvent` union: `task-status`, `task-plan`, `task-step-started`, `task-step-completed`, `task-completed`, `task-failed`
+- [x] `publishTaskEvent(taskId, evt)` — writes to Redis XADD + `task_event` table (DB-first, Redis best-effort)
+- [x] `readTaskEventsFromSeq(taskId, sinceSeq)` — backlog from `task_event` table
+- [x] `subscribeRedisTaskStream(taskId, sinceSeq)` — async iterator via `XREAD BLOCK`; falls back to DB polling if Redis unavailable
+- [x] `TaskChannelEvent` type (`TaskLifecycleEvent`)
+- [x] `TaskLifecycleEvent` union: `task-status`, `task-plan`, `task-step-started`, `task-step-completed`, `task-completed`, `task-failed`
 
-### Dead code removal (after grep verification)
-- [ ] Grep `from "@/lib/mastra"` and `from "../mastra"` — confirm zero production imports
-- [ ] Delete `lib/mastra/index.ts`
-- [ ] Delete `lib/mastra/agents/index.ts`
-- [ ] Delete `lib/mastra/workflows/research.ts`
-- [ ] Delete `lib/mastra/workflows/browser-discovery.ts` and `browser-replay.ts` (if confirmed unused)
-- [ ] Keep `@mastra/core` in package.json (still used by `lib/browser-control/orchestration/*`)
+### Dead code removal
+- [x] Grep confirmed: zero production imports of `@/lib/mastra` or `../mastra` wrappers
+- [x] Deleted `lib/mastra/index.ts`
+- [x] Deleted `lib/mastra/agents/index.ts`
+- [x] Deleted `lib/mastra/workflows/research.ts`
+- [x] Deleted `lib/mastra/workflows/browser-discovery.ts` and `browser-replay.ts`
+- [x] `@mastra/core` kept in package.json (used by `lib/browser-control/orchestration/*`)
 
 ### Verification
-- [ ] `pnpm db:migrate` clean
-- [ ] `psql \d Task`, `\d TaskStep`, `\d TaskEvent`, `\d TaskSchedule` show expected columns
-- [ ] Vitest: event zod schemas round-trip
-- [ ] Vitest: `publishTaskEvent` → `readTaskEventsFromSeq` returns same ordered payloads, idempotent on retry
-- [ ] `curl POST /api/inngest` returns 200 with valid signing key
+- [ ] `pnpm db:migrate` clean (requires live DB)
+- [ ] `psql \d task`, `\d task_step`, `\d task_event`, `\d task_schedule` show expected columns (requires live DB)
+- [x] Vitest: 9 event zod schema round-trip tests pass (`tests/unit/inngest-events.test.ts`, `pnpm test:unit`)
+- [ ] Vitest: `publishTaskEvent` → `readTaskEventsFromSeq` idempotence (integration; requires live DB — deferred to P1 integration run)
+- [ ] `curl POST /api/inngest` returns 200 (requires running server + valid signing key)
+
+**Notes:**
+- TypeScript compiles clean (`npx tsc --noEmit` → no errors)
+- Added `pnpm test:unit` script (vitest) + `vitest.config.ts`
+- redis v5 API used for `XADD`/`XREAD BLOCK` via `KV_URL`; redis v4's `MAXLEN` option renamed to `TRIM.strategy`
 
 ---
 

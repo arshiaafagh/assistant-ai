@@ -29,6 +29,20 @@
       "when": 1777840479101,
       "tag": "0003_eager_purple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1778044586290,
+      "tag": "0004_good_lily_hollister",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1778044600000,
+      "tag": "0005_stream_taskid",
+      "breakpoints": true
     }
   ]
 }

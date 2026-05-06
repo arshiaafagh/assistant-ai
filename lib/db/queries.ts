@@ -10,6 +10,8 @@ import {
   gte,
   inArray,
   lt,
+  sql,
+  sum,
   type SQL,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -29,6 +31,16 @@ import {
   type Suggestion,
   stream,
   suggestion,
+  task,
+  type Task,
+  taskAudit,
+  type TaskAudit,
+  taskEvent,
+  type TaskEvent,
+  taskSchedule,
+  type TaskSchedule,
+  taskStep,
+  type TaskStep,
   type User,
   user,
   vote,
@@ -759,6 +771,442 @@ export async function getDistinctUserIdsWithGeneratedFiles(): Promise<
     throw new ChatbotError(
       "bad_request:database",
       "Failed to get user ids with generated files"
+    );
+  }
+}
+
+// ─── Task queries ─────────────────────────────────────────────────────────────
+
+export async function createTask(data: {
+  userId: string;
+  chatId?: string;
+  parentTaskId?: string;
+  triggerKind: Task["triggerKind"];
+  scheduleId?: string;
+  goal: string;
+  channelId: string;
+  maxCostUsdMicros?: number;
+}): Promise<Task> {
+  try {
+    const [row] = await db.insert(task).values(data).returning().execute();
+    return row;
+  } catch (_error) {
+    throw new ChatbotError("bad_request:database", "Failed to create task");
+  }
+}
+
+export async function getTaskById(id: string): Promise<Task | null> {
+  try {
+    const [row] = await db.select().from(task).where(eq(task.id, id)).execute();
+    return row ?? null;
+  } catch (_error) {
+    throw new ChatbotError("bad_request:database", "Failed to get task by id");
+  }
+}
+
+export async function listTasksByUser({
+  userId,
+  limit = 20,
+  offset = 0,
+}: {
+  userId: string;
+  limit?: number;
+  offset?: number;
+}): Promise<Task[]> {
+  try {
+    return await db
+      .select()
+      .from(task)
+      .where(eq(task.userId, userId))
+      .orderBy(desc(task.createdAt))
+      .limit(limit)
+      .offset(offset)
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to list tasks by user"
+    );
+  }
+}
+
+export async function updateTaskStatus({
+  id,
+  status,
+  error,
+  inngestRunId,
+  startedAt,
+  completedAt,
+}: {
+  id: string;
+  status: Task["status"];
+  error?: string;
+  inngestRunId?: string;
+  startedAt?: Date;
+  completedAt?: Date;
+}): Promise<void> {
+  try {
+    await db
+      .update(task)
+      .set({
+        status,
+        ...(error !== undefined ? { error } : {}),
+        ...(inngestRunId !== undefined ? { inngestRunId } : {}),
+        ...(startedAt !== undefined ? { startedAt } : {}),
+        ...(completedAt !== undefined ? { completedAt } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(task.id, id))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to update task status"
+    );
+  }
+}
+
+export async function updateTaskPlan({
+  id,
+  plan,
+  tier,
+}: {
+  id: string;
+  plan: unknown;
+  tier?: Task["tier"];
+}): Promise<void> {
+  try {
+    await db
+      .update(task)
+      .set({
+        plan,
+        ...(tier !== undefined ? { tier } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(task.id, id))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to update task plan"
+    );
+  }
+}
+
+// ─── Task event queries ───────────────────────────────────────────────────────
+
+export async function appendTaskEvent(data: {
+  taskId: string;
+  seq: number;
+  kind: string;
+  payload?: unknown;
+}): Promise<void> {
+  try {
+    await db
+      .insert(taskEvent)
+      .values(data)
+      .onConflictDoNothing()
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to append task event"
+    );
+  }
+}
+
+export async function getTaskEventsSince(
+  taskId: string,
+  sinceSeq: number
+): Promise<TaskEvent[]> {
+  try {
+    return await db
+      .select()
+      .from(taskEvent)
+      .where(and(eq(taskEvent.taskId, taskId), gt(taskEvent.seq, sinceSeq)))
+      .orderBy(asc(taskEvent.seq))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to get task events since seq"
+    );
+  }
+}
+
+// ─── Task step queries ────────────────────────────────────────────────────────
+
+export async function createTaskStep(data: {
+  taskId: string;
+  nodeId: string;
+  parentNodeId?: string;
+  kind: TaskStep["kind"];
+  toolId?: string;
+  modelId?: string;
+}): Promise<TaskStep> {
+  try {
+    const [row] = await db
+      .insert(taskStep)
+      .values(data)
+      .onConflictDoNothing()
+      .returning()
+      .execute();
+    return row;
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to create task step"
+    );
+  }
+}
+
+export async function getTaskStep(
+  taskId: string,
+  nodeId: string
+): Promise<TaskStep | null> {
+  try {
+    const [row] = await db
+      .select()
+      .from(taskStep)
+      .where(and(eq(taskStep.taskId, taskId), eq(taskStep.nodeId, nodeId)))
+      .execute();
+    return row ?? null;
+  } catch (_error) {
+    throw new ChatbotError("bad_request:database", "Failed to get task step");
+  }
+}
+
+export async function markTaskStepRunning(
+  taskId: string,
+  nodeId: string
+): Promise<void> {
+  try {
+    await db
+      .update(taskStep)
+      .set({ status: "running", startedAt: new Date(), attemptCount: sql`${taskStep.attemptCount} + 1` })
+      .where(and(eq(taskStep.taskId, taskId), eq(taskStep.nodeId, nodeId)))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to mark task step running"
+    );
+  }
+}
+
+export async function updateTaskStep({
+  taskId,
+  nodeId,
+  status,
+  output,
+  error,
+  tokensInput,
+  tokensOutput,
+  costUsdMicros,
+  completedAt,
+}: {
+  taskId: string;
+  nodeId: string;
+  status: TaskStep["status"];
+  output?: unknown;
+  error?: string;
+  tokensInput?: number;
+  tokensOutput?: number;
+  costUsdMicros?: number;
+  completedAt?: Date;
+}): Promise<void> {
+  try {
+    await db
+      .update(taskStep)
+      .set({
+        status,
+        ...(output !== undefined ? { output } : {}),
+        ...(error !== undefined ? { error } : {}),
+        ...(tokensInput !== undefined ? { tokensInput } : {}),
+        ...(tokensOutput !== undefined ? { tokensOutput } : {}),
+        ...(costUsdMicros !== undefined ? { costUsdMicros } : {}),
+        completedAt: completedAt ?? new Date(),
+      })
+      .where(and(eq(taskStep.taskId, taskId), eq(taskStep.nodeId, nodeId)))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to update task step"
+    );
+  }
+}
+
+// ─── Task schedule queries ────────────────────────────────────────────────────
+
+export async function createTaskSchedule(data: {
+  userId: string;
+  name: string;
+  goal: string;
+  kind: TaskSchedule["kind"];
+  cronExpr?: string;
+  runAt?: Date;
+  timezone?: string;
+}): Promise<TaskSchedule> {
+  try {
+    const [row] = await db
+      .insert(taskSchedule)
+      .values(data)
+      .returning()
+      .execute();
+    return row;
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to create task schedule"
+    );
+  }
+}
+
+export async function listSchedulesByUser(
+  userId: string
+): Promise<TaskSchedule[]> {
+  try {
+    return await db
+      .select()
+      .from(taskSchedule)
+      .where(eq(taskSchedule.userId, userId))
+      .orderBy(desc(taskSchedule.createdAt))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to list schedules by user"
+    );
+  }
+}
+
+export async function getScheduleById(
+  id: string
+): Promise<TaskSchedule | null> {
+  try {
+    const [row] = await db
+      .select()
+      .from(taskSchedule)
+      .where(eq(taskSchedule.id, id))
+      .execute();
+    return row ?? null;
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to get schedule by id"
+    );
+  }
+}
+
+export async function updateSchedule({
+  id,
+  ...updates
+}: {
+  id: string;
+  name?: string;
+  goal?: string;
+  cronExpr?: string;
+  runAt?: Date;
+  timezone?: string;
+  enabled?: boolean;
+  lastRunAt?: Date;
+  lastTaskId?: string;
+}): Promise<void> {
+  try {
+    await db
+      .update(taskSchedule)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(taskSchedule.id, id))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to update schedule"
+    );
+  }
+}
+
+export async function deleteSchedule(id: string): Promise<void> {
+  try {
+    await db.delete(taskSchedule).where(eq(taskSchedule.id, id)).execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to delete schedule"
+    );
+  }
+}
+
+export async function getDueSchedules(now: Date): Promise<TaskSchedule[]> {
+  try {
+    return await db
+      .select()
+      .from(taskSchedule)
+      .where(
+        and(
+          eq(taskSchedule.enabled, true),
+          // Both one-shot (runAt <= now) and cron (processed by caller with cronExpr)
+          // are returned; caller filters by kind.
+          sql`("runAt" IS NOT NULL AND "runAt" <= ${now} OR "cronExpr" IS NOT NULL)`
+        )
+      )
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to get due schedules"
+    );
+  }
+}
+
+// ─── Task audit queries ───────────────────────────────────────────────────────
+
+export async function appendTaskAudit(data: {
+  taskId: string;
+  actorUserId?: string;
+  kind: TaskAudit["kind"];
+  payload?: unknown;
+}): Promise<void> {
+  try {
+    await db.insert(taskAudit).values(data).execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to append task audit"
+    );
+  }
+}
+
+// ─── Cost cap helpers ─────────────────────────────────────────────────────────
+
+export async function sumUserDailyCostMicros(
+  userId: string,
+  day: Date
+): Promise<number> {
+  try {
+    const dayStart = new Date(day);
+    dayStart.setUTCHours(0, 0, 0, 0);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setUTCDate(dayStart.getUTCDate() + 1);
+
+    const [result] = await db
+      .select({ total: sum(task.costUsdMicros) })
+      .from(task)
+      .where(
+        and(
+          eq(task.userId, userId),
+          gte(task.createdAt, dayStart),
+          lt(task.createdAt, dayEnd)
+        )
+      )
+      .execute();
+
+    return Number(result?.total ?? 0);
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to sum user daily cost micros"
     );
   }
 }
