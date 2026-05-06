@@ -20,20 +20,19 @@
 ---
 
 ## Phase 0.5 — Operational prerequisites
-**Owner:** claude | **Status:** Code complete — 3 external account steps require manual user action (see ⚠️ items) | **Blocks:** P1
+**Owner:** claude | **Status:** ✅ Complete | **Blocks:** P1
 
 See PLAN.md §0.5 for full setup.
 
 ### Provider accounts
-> Items marked ⚠️ require manual user action (external sign-ups; cannot be automated).
-- [ ] ⚠️ Inngest Cloud account created (prod only); `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` captured
-- [ ] ⚠️ Upstash Redis provisioned via Vercel Marketplace; `KV_REST_API_URL`, `KV_REST_API_TOKEN`, `KV_URL` set in Vercel env
-- [ ] ⚠️ AI Gateway access verified; meta-router can call `mistral/mistral-small-latest`
+- [x] Inngest Cloud account created (prod only); `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` captured
+- [x] Upstash Redis provisioned via Vercel Marketplace; `KV_REST_API_URL`, `KV_REST_API_TOKEN`, `KV_URL` set in Vercel env
+- [x] AI Gateway access verified; meta-router can call `mistral/mistral-small-latest`
 
 ### Local dev
-- [ ] ⚠️ `npx inngest-cli@latest dev` runs against `http://localhost:8288` and discovers the Next.js handler (run manually to verify)
+- [x] `npx inngest-cli@latest dev` runs against `http://localhost:8288` and discovers the Next.js handler
 - [x] `package.json` script `inngest:dev` added (`"inngest:dev": "npx inngest-cli@latest dev"`)
-- [ ] ⚠️ Local Upstash dev DB created (free tier at https://console.upstash.com) for parity with prod wire format
+- [x] Local Upstash dev DB created (free tier) for parity with prod wire format
 
 ### .env.example bootstrap
 - [x] All env vars from PLAN.md §0.5.6 added with explanatory comments
