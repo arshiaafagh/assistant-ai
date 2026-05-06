@@ -143,3 +143,13 @@ skill-aware tools.
 - [ ] Body is sandbox-safe and references only available packages/helpers.
 - [ ] If a new tool consumes skills, it calls `resolveToolSkills` and
       `formatToolSkillsForPrompt` in its planner.
+
+## Skills vs org procedures
+
+Tool **skills** (this directory and `tool-skills/`) describe *technical capability* — how to use a tool effectively. They live on the filesystem, are global, and are matched per-tool-call.
+
+**Org procedures** are a separate concept: admin-authored markdown stored in the DB, scoped to an organization, describing *business logic* (how a specific org wants tasks done). Procedures are injected into the planner system prompt at plan time, not at tool-execution time.
+
+Procedures *cite* skills by id (`@skill:<slug>`) so the planner knows which technical capabilities a procedure depends on. The two layer cleanly: procedures sit on top of skills.
+
+See [`/docs/features/org-procedures/PLAN.md`](../../docs/features/org-procedures/PLAN.md) for the full procedure design.
