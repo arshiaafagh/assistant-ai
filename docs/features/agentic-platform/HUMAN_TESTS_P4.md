@@ -1,6 +1,6 @@
 # Phase 4 — Human Test Plan
 
-These are the manual verifications you run after my automated suite (158 unit tests + typecheck + build) is green and the Phase 4 code is merged. Each test exercises something that needs a real browser, real network, or real Inngest worker.
+These are the manual verifications you run after my automated suite (121 unit tests + typecheck + build) is green and the Phase 4 code is merged. Each test exercises something that needs a real browser, real network, or real Inngest worker.
 
 ---
 

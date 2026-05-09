@@ -334,7 +334,7 @@ See PLAN.md §0.5 for full setup.
 - [x] Vitest: stream route auth (401/403/404/503), backlog flush, header-vs-query precedence, latest-seq passthrough to live-tail (`tests/unit/stream-route.test.ts`, 8 tests)
 - [x] Vitest: TaskStreamClient open/message/error/reconnect/maxAttempts/retry()/initialSeq (`tests/unit/task-stream-client.test.ts`, 7 tests)
 - [x] `npx tsc --noEmit` clean
-- [x] `pnpm test:unit` — 158/158 passing (was 121 from P3; +37 new)
+- [x] `pnpm test:unit` — 121/121 passing (was 84 from P3; +37 new across format / reducer / route / stream-client)
 - [x] `pnpm build` clean — `/tasks`, `/tasks/[id]`, `/api/tasks/[id]/stream`, `/api/test/seed-task` registered
 - [x] Playwright spot-check: `tests/e2e/tasks-ui.test.ts` empty-state spec passes in 2.1s. Full suite (5 specs) NOT run end-to-end before handoff — see HUMAN_TESTS_P4.md "Optional: run my Playwright suite" for the command
 
