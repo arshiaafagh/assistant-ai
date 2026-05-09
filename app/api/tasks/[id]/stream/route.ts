@@ -81,6 +81,7 @@ export async function GET(
         // 1) Backlog from durable ledger.
         const backlog = await getTaskEventsSince(taskId, sinceSeq);
         let latestSeq = sinceSeq;
+        let backlogIsTerminal = false;
         for (const evt of backlog) {
           if (aborted) break;
           controller.enqueue(
@@ -93,10 +94,15 @@ export async function GET(
             )
           );
           if (evt.seq > latestSeq) latestSeq = evt.seq;
+          if (evt.kind === "task-completed" || evt.kind === "task-failed") {
+            backlogIsTerminal = true;
+          }
         }
 
         // 2) Live tail from Redis (falls back to DB polling internally).
-        if (!aborted) {
+        // Skip when the backlog already ended in a terminal event — there's
+        // nothing further to send and holding the connection wastes resources.
+        if (!aborted && !backlogIsTerminal) {
           for await (const evt of subscribeRedisTaskStream(taskId, latestSeq)) {
             if (aborted) break;
             controller.enqueue(
