@@ -4,6 +4,7 @@ import type { z } from "zod";
 import type {
   ModelCatalogEntry,
   ModelRoutingTask,
+  ModelUsage,
 } from "@/lib/ai/model-router";
 import type { ChatMessage } from "@/lib/types";
 
@@ -32,7 +33,13 @@ export type ToolPlanStep = {
 export type ToolStepStatus = "pending" | "running" | "done" | "failed";
 
 // Variable type used in browser-control user-input fields.
-export type VariableType = "text" | "number" | "date" | "file" | "fileArray" | "credential";
+export type VariableType =
+  | "text"
+  | "number"
+  | "date"
+  | "file"
+  | "fileArray"
+  | "credential";
 
 // A field in a user-input request (e.g. missing workflow variable).
 export type UserInputField = {
@@ -61,13 +68,32 @@ export type ToolProgressEvent =
   | { kind: "completed"; summary?: string }
   | { kind: "failed"; error: string }
   // Browser-control event kinds — see lib/browser-control/
-  | { kind: "live-view"; sessionId: string; url: string; status: "open" | "closed" }
+  | {
+      kind: "live-view";
+      sessionId: string;
+      url: string;
+      status: "open" | "closed";
+    }
   | { kind: "thinking"; intent: string }
-  | { kind: "browser-action"; action: string; target?: string; result?: "ok" | "failed" }
-  | { kind: "credential-required"; platform: string; label: string; fields: ("username" | "password" | "totp")[] }
+  | {
+      kind: "browser-action";
+      action: string;
+      target?: string;
+      result?: "ok" | "failed";
+    }
+  | {
+      kind: "credential-required";
+      platform: string;
+      label: string;
+      fields: ("username" | "password" | "totp")[];
+    }
   | { kind: "user-input-required"; runId: string; fields: UserInputField[] }
   | { kind: "user-action-required"; reason: string }
-  | { kind: "workflow-saved"; workflowId: string; trustLevel: "unverified" | "verified" }
+  | {
+      kind: "workflow-saved";
+      workflowId: string;
+      trustLevel: "unverified" | "verified";
+    }
   | { kind: "workflow-updated"; workflowId: string; versionNumber: number };
 
 // What gets emitted by the chat route as a UI data part.
@@ -99,6 +125,7 @@ export type ToolRoutedTextRequest = {
 export type ToolRoutedTextResult = {
   text: string;
   model: ModelCatalogEntry;
+  usage: ModelUsage;
 };
 
 // Context passed to a tool's execute function.
@@ -131,6 +158,11 @@ export type ToolContext = {
   // The AI SDK data stream writer, exposed for tools that need to write
   // arbitrary UI parts (artifacts, etc.).
   dataStream: UIMessageStreamWriter<ChatMessage>;
+  // Cancellation signal. Set by the durable runtime when the task is
+  // cancelled or its cost cap fires. Long-running tools (HTTP, browser
+  // automation, sandbox) MUST observe this — pass it to fetch, abort
+  // sub-processes, etc. Never-aborting in inline mode (no task).
+  signal: AbortSignal;
 };
 
 // A tool definition. Self-contained, registered once in lib/tools/registry.ts.

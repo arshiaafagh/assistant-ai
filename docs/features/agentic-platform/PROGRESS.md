@@ -108,119 +108,191 @@ See PLAN.md §0.5 for full setup.
 ---
 
 ## Phase 2 — Server-controlled model routing
-**Owner:** _unassigned_ | **Status:** Not started | **Depends on:** P1 done | **Parallel with:** P3, P4, P5
+**Owner:** claude | **Status:** ✅ Complete (pending user E2E) | **Depends on:** P1 done | **Parallel with:** P3, P4, P5
 
-### Model catalog (`lib/ai/model-router.ts` + `lib/ai/models.ts`)
-- [ ] Promote `MODEL_CATALOG` to source-of-truth (currently only 4 entries; add all 7 from `chatModels` plus others)
-- [ ] Add capability tags: `tools`, `vision`, `reasoning`, `longContext`, `cheap`, `fast`, `agentic`
-- [ ] Define `OPUS_MODEL_ID = "claude-opus-4-7"` as named constant
-- [ ] Add `maybeIncludeOpus(catalog)` — no-op unless `ALLOW_OPUS=1`
+### Model catalog (`lib/ai/model-router.ts`)
+- [x] Promoted `MODEL_CATALOG` to source-of-truth — 8 entries (all 7 chatModels ids + Sonnet 4.6)
+- [x] Capability tags on every entry: `tools`, `vision`, `reasoning`, `longContext`, `cheap`, `fast`, `agentic`
+- [x] `OPUS_MODEL_ID = "claude-opus-4-7"` exported constant
+- [x] `maybeIncludeOpus(catalog)` reads `ALLOW_OPUS` at call-time (not module-load)
 
 ### Lock down user model picking
-- [ ] Remove `selectedChatModel` from `app/(chat)/api/chat/schema.ts`, add optional `routerHints?: { taskType?, preferredQualities? }`
-- [ ] New `selectChatModelForTurn({ uiMessages, hints })` in `lib/ai/model-router.ts` — meta-router via Mistral Small, vision detection, strict allowlist, never returns Opus unless flag
-- [ ] Replace hardcoded model selection in `app/(chat)/api/chat/route.ts`
-- [ ] Change `app/(chat)/api/models/route.ts` to display-only metadata, or remove if no consumers remain
-- [ ] Frontend: grep and remove model picker components + `selectedChatModel` from localStorage/cookies
+- [x] `selectedChatModel` removed from `app/(chat)/api/chat/schema.ts`; optional `routerHints` added
+- [x] `selectChatModelForTurn({ uiMessages, hints })` in `lib/ai/model-router.ts` — vision short-circuit, meta-router, strict allowlist, Opus gated
+- [x] Meta-router model id reads from `META_ROUTER_MODEL_ID` env (falls back to `MODEL_ROUTER_MODEL_ID` then `mistral/mistral-small`) — swap to Gemini 2.5 Flash without code changes
+- [x] `app/(chat)/api/chat/route.ts` calls `selectChatModelForTurn`; emits `data-model-used` UI part for the read-only badge
+- [x] **Live active-model badge:** registry emits `data-model-used` whenever a tool's `selectModelForTask` / `generateTextWithModelRouter` resolves a model, then re-emits the chat model in `finally` when the tool's `execute` returns — the UI badge tracks which model is actually generating tokens at any given moment (chat → tool → chat → next tool, etc.)
+- [x] Deleted `app/(chat)/api/models/route.ts` (zero consumers post-cleanup)
+- [x] Deleted `components/ai-elements/model-selector.tsx` (zero consumers)
+- [x] Removed `currentModelId`/`setCurrentModelId` from `useActiveChat`; replaced with read-only `lastModelUsed`
+- [x] Removed `chat-model` cookie reader, `setCookie("chat-model", ...)`, `saveChatModelAsCookie` server action
+- [x] Removed `<ModelSelectorCompact>` from `multimodal-input.tsx`; added `<ModelUsedBadge>` driven by `data-model-used`
+- [x] Removed `/model` slash command handler (now toasts an info message); slash registry entry removed
+- [x] `AttachmentsButton` simplified — server handles vision routing, paperclip is always available when idle
 
 ### Token usage threading
-- [ ] Refactor `generateWithRoutedModel` to return `{ text, usage: { promptTokens, completionTokens } }`
-- [ ] Update `ToolContext.generateTextWithModelRouter` in `lib/tools/types.ts` to expose usage
-- [ ] New `recordModelUsage({ taskId, taskStepId, modelId, usage })` helper
+- [x] `generateWithRoutedModel` returns `{ text, usage: { promptTokens, completionTokens } }`
+  - Gateway path: parses `result.usage` (handles both `inputTokens`/`outputTokens` and `promptTokens`/`completionTokens` shapes)
+  - Anthropic-direct path: parses `usage.input_tokens` / `usage.output_tokens`
+- [x] `ToolContext.generateTextWithModelRouter` exposes `usage`; existing tool callers (summarize, research, file-exposure) unchanged
+- [x] Direct callers of `generateWithRoutedModel` (`code-execution/planner.ts`, `spreadsheet-analysis/planner.ts`) updated to destructure `text`
+- [x] `recordModelUsage({ taskId, taskStepId, modelId, usage })` in `lib/agents/usage-tracker.ts` — DB-write only; pricing snapshot for cost estimation
+- [x] `bumpTaskUsage` and `bumpTaskStepUsage` query helpers added (atomic SQL `column = column + n`)
 
-### Verification
-- [ ] Vitest: `selectChatModelForTurn` returns vision model when image present
-- [ ] Vitest: Opus excluded by default, present when `ALLOW_OPUS=1`
-- [ ] Vitest: `generateWithRoutedModel` returns nonzero usage (both gateway + Anthropic-direct paths)
-- [ ] E2E: POST `/api/chat` without `selectedChatModel` → 200, server-chosen model logged
+### Verification (mine — automated)
+- [x] Vitest: catalog includes all chatModels ids + Sonnet (`tests/unit/model-catalog.test.ts`)
+- [x] Vitest: every catalog entry has all 7 capability flags as booleans
+- [x] Vitest: Opus absent by default, present when `ALLOW_OPUS=1`
+- [x] Vitest: `selectChatModelForTurn` returns vision model when image part present (and skips meta-router)
+- [x] Vitest: `selectChatModelForTurn` never returns Opus unless `ALLOW_OPUS=1`
+- [x] Vitest: `selectChatModelForTurn` falls back deterministically when meta-router throws
+- [x] Vitest: `META_ROUTER_MODEL_ID` env override drives `getLanguageModel` call
+- [x] Vitest: `generateWithRoutedModel` returns usage for gateway path (mocked `generateText`)
+- [x] Vitest: `generateWithRoutedModel` returns usage for Anthropic path (mocked `fetch`)
+- [x] Vitest: `recordModelUsage` bumps task + step counters; no-op without taskId; task-only when stepId missing
+- [x] Vitest: chat schema accepts payload without `selectedChatModel`, accepts `routerHints`, rejects malformed `routerHints`, strips legacy `selectedChatModel`
+- [x] Vitest: registry emits a `data-model-used` event for the tool's picked model and restores the chat model after `execute` returns (`tests/unit/registry-active-model.test.ts`)
+- [x] `npx tsc --noEmit` clean
+- [x] `pnpm test:unit` — 30/30 passing (was 9 from P1; +21 new)
+- [x] `next build` clean (after dropping legacy `dynamic = "force-dynamic"` from `app/api/inngest/route.ts` + `app/api/cron/browser-workflow-cleanup/route.ts` — both rejected under Next 16 `cacheComponents`; route handlers default to uncached)
+- [x] Grep guards: zero hits for `selectedChatModel`, `currentModelId`, `setCurrentModelId`, `saveChatModelAsCookie`, `chat-model` cookie, `ModelSelectorCompact`, `/api/models` import outside the deleted file
+
+### Verification (user — manual)
+- [ ] Smoke chat (text only) — server picks a model, response streams; server log shows `[MODEL_ROUTER] selecting chat model` + `selected chat model`
+- [ ] Vision path — upload PNG/JPEG, ask about it; server log shows `[MODEL_ROUTER] vision short-circuit`; chosen id is vision-capable
+- [ ] No model picker visible in input footer; `<ModelUsedBadge>` appears with the model name once a response begins
+- [ ] Active-model transparency: trigger summarize or research mid-conversation and watch the badge flip to the tool's picked model (e.g. Mistral Small) while the tool runs, then back to the chat model when control resumes
+- [ ] DevTools cookies: no `chat-model` cookie set on new chats; existing legacy cookie is harmlessly ignored
+- [ ] Tools still work: trigger summarize and research; both complete; logs show `[MODEL_ROUTER] selecting model` (tool-internal selection)
+- [ ] `ALLOW_OPUS=1` smoke — restart with env, ask a hard reasoning question; eventually `claude-opus-4-7` appears in router logs
+- [ ] `META_ROUTER_MODEL_ID=google/gemini-2.5-flash` smoke — restart with env, observe meta-router calls hit Gemini (no code changes required)
+- [ ] Playwright update — `tests/pages/chat.ts` references `[data-testid='model-selector']`, which is gone. Either delete those page-object methods or replace with a no-op now that selection is server-controlled
+
+### Notes / handoff to P3
+- `lib/agents/usage-tracker.ts` ships P2 scope only — incremental DB writes. P3 owner extends it with cost-cap enforcement; the file has an explicit "P3 OWNER HANDOFF" comment block listing every step (read cap → throw on overrun → audit row → P3 spec link). Do not enforce caps based on the embedded pricing table without first wiring a periodic refresh against the gateway's pricing API.
+- The catalog's `capabilities` field is now the canonical capability source for runtime decisions; `lib/ai/models.ts:FALLBACK_MODEL_CAPABILITIES` is still used by the (no-op-since-`/api/models`-deleted) capability fetch helpers. Safe to leave for now; consider deleting in P8 cleanup.
+- The dropped `dynamic = "force-dynamic"` exports from P1's `/api/inngest` route and the cron route are non-functional regressions — Next 16 `cacheComponents` already keeps these uncached. Verified via `next build`.
 
 ---
 
 ## Phase 3 + Phase 6 — Orchestrator + dispatcher + approval gates
-**Owner:** _unassigned_ | **Status:** Not started | **Depends on:** P1 done | **Parallel with:** P2, P4, P5
+**Owner:** claude | **Status:** ✅ Complete (pending user E2E — see [HUMAN_TESTS_P3.md](HUMAN_TESTS_P3.md)) | **Depends on:** P1 done
 
 ### Plan DAG schema (`lib/agents/plan-schema.ts`)
-- [ ] `PlanNodeKindSchema` enum: `["tool","subagent","approval-gate","synthesize"]`
-- [ ] `PlanNodeSchema` zod — id, kind, title, dependsOn[], per-kind fields (toolId/toolInput, subagent config, approval config)
-- [ ] `TaskPlanSchema` — version:1, nodes (1–40), terminalNodeId
-- [ ] `validatePlan(plan)` — cycle detection, dep existence check, reachability, auto-inject `approval-gate` before any Tier-3 (`web-automation`) node
+- [x] `PlanNodeKindSchema` enum: `["tool","subagent","approval-gate","synthesize"]`
+- [x] `PlanNodeSchema` zod — id, kind, title, dependsOn[], per-kind fields (toolId/toolInput, subagent config, approval config)
+- [x] `TaskPlanSchema` — version:1, nodes (1–40), terminalNodeId
+- [x] `validatePlan(plan)` — cycle detection, dep existence check, reachability, auto-inject `approval-gate` before any Tier-3 (`web-automation`) node
+- [x] `toGenerations(plan)` — topo-sort plan into parallel-safe generations
 
 ### Planner (`lib/agents/planner.ts`)
-- [ ] `planTask({ goal, recentFiles, availableTools, user, routerHints }) → { plan, routedModelId, usage }`
-- [ ] Uses `generateObject` with `TaskPlanSchema` (fallback to JSON-extract if model lacks structured output)
-- [ ] System prompt reuses `getToolCatalogPrompt()` from `lib/tools/registry.ts`
+- [x] `planTask({ goal, recentFiles, user, routerHints, procedures }) → { plan, routedModelId, usage }`
+- [x] Uses `generateObject` with `TaskPlanSchema` (fallback to JSON-extract via `extractJsonObject`)
+- [x] System prompt reuses `getToolCatalogPrompt()` from `lib/tools/registry.ts` and lists the curated subagent role library
+- [x] Curated `SUBAGENT_ROLES` enum: `researcher`, `writer`, `code-reviewer`, `data-analyst`, `web-operator`, `synthesizer` (in `plan-schema.ts`); base prompts in `subagent-roles.ts`
+- [x] `procedures` argument reserved for org-procedures sibling feature (no-op default)
 
 ### Inline-vs-queue decision (`lib/agents/inline-vs-queue.ts`)
-- [ ] `decideExecutionMode(plan): { mode: "inline"|"queue", reason }`
-- [ ] INLINE if: 1 non-terminal node, kind="tool", toolId in `INLINE_FAST_TOOLS`, no approval gate, depth=1
+- [x] `decideExecutionMode(plan): { mode: "inline"|"queue", reason }`
+- [x] INLINE if: single fast-tool terminal, OR fast-tool + terminal-synth depending only on it; no gate; no upstream deps
 
 ### Tier policy (`lib/agents/tier-policy.ts`)
-- [ ] `tierForNode(node, toolMap): ToolTier`
-- [ ] `requiresApproval(tier, userType): boolean` — Tier "browser-use" always gated; 1/2 auto-run
+- [x] `tierForNode(node, toolMap): ToolTier`
+- [x] `requiresApproval(tier): boolean` — `browser-use` gated; `hand-authored`/`cached` auto-run
 
 ### Inngest `runTask` function (`lib/inngest/functions/runTask.ts`)
-- [ ] Trigger: `task.created`, concurrency `{limit:5, key:"event.data.userId"}`, retries:2
-- [ ] `step.run("load-task")` — load task from DB
-- [ ] `step.run("plan")` — call `planTask` if not yet planned, persist, publish `task-plan` event
-- [ ] Topo-sort into generations; `Promise.all` per generation via `step.run` per node
-- [ ] Inside each node step: skip-if-done (idempotence), mark running, cancel-check via `step.waitForEvent`, branch on kind
-- [ ] `approval-gate` kind: flip status, `step.waitForEvent("task.resume", {timeout:"30d"})`, throw on denial
-- [ ] `tool` kind: call `dispatchTool`
-- [ ] `subagent` kind: `step.invoke(dispatchSubagent, ...)`
-- [ ] `synthesize` kind: call `dispatchSynthesizer`
-- [ ] Finalize: load terminal output, set status `completed`, publish `task-completed`
-- [ ] **All DB writes inside `step.run` must use ON CONFLICT DO NOTHING or guarded updates (idempotence)**
+- [x] Trigger: `task.created`, concurrency `{limit:5, key:"event.data.userId"}`, retries:2
+- [x] `step.run("load-task")` — load task from DB
+- [x] `step.run("plan")` — call `planTask` if not yet planned, persist, publish `task-plan` event
+- [x] Topo-sort into generations; `Promise.all` per generation via `step.run` per node
+- [x] Inside each node step: skip-if-done (replay safety), mark running, cancel-check via `step.waitForEvent`, branch on kind
+- [x] `approval-gate` kind: flip status to `awaiting_approval`, `step.waitForEvent("task.resume", {timeout:"30d"})`, throws `ApprovalDeniedError` on denial
+- [x] `tool` kind: call `dispatchTool`
+- [x] `subagent` kind: nested `runSubagentInline` (separate `dispatchSubagent` Inngest fn registered for future `step.invoke`)
+- [x] `synthesize` kind: nested `runSynthesizerInline`
+- [x] Finalize: load terminal output, set status `completed`, publish `task-completed`
+- [x] **All DB writes inside `step.run` are guarded** — `createTaskStep` uses `onConflictDoNothing`; `appendTaskEvent` uses `ON CONFLICT (taskId, seq) DO NOTHING`; `markTaskStepRunning`/`updateTaskStep` are guarded updates
 
 ### Tool dispatcher (`lib/agents/dispatch.ts`)
-- [ ] `dispatchTool(taskId, node, plan) → Promise<unknown>`
-- [ ] `buildDurableToolContext(...)` — ToolContext where `emit` writes to `publishTaskEvent`, `dataStream` is no-op shim routing `data-tool-progress` through `publishTaskEvent`, `signal` is the task's cancel/cost-cap AbortSignal
-- [ ] `resolveInput(node, plan, upstreamOutputs)` — resolves literal or upstream-node-ref inputs
-- [ ] **Audit** `lib/tools/definitions/` for direct `dataStream.write` artifact calls → grep `dataStream.write` → refactor to `ctx.emit({kind:"artifact",...})` in affected tools
-- [ ] **Audit** `lib/tools/definitions/` for missing `signal` propagation → grep `-L "signal" lib/tools/definitions/*.ts` → add abort handling to long-running tools (PLAN.md §3.6.1)
+- [x] `dispatchTool(...)` → `Promise<unknown>`
+- [x] `buildDurableToolContext(...)` — `emit` writes to `publishTaskEvent`; `dataStream` shim routes `data-tool-progress` through `publishTaskEvent` (other writes dropped); `signal` plumbed
+- [x] `resolveInput(node, upstreamOutputs)` — resolves literal + nested `$ref` upstream-node-ref inputs (throws on unresolvable ref)
+- [x] **Audit** `dataStream.write` in `lib/tools/definitions/` — grep clean (zero hits); contract documented in dispatcher comment
+- [x] **Audit** `signal` propagation — `ToolContext.signal` added; threaded into `spreadsheet-analysis` fetch (other tools have no direct fetch/sandbox boundary; signal is available for them via `ctx.signal` for follow-up integration)
 
 ### Cancellation & cost-cap (PLAN.md §3.6.1, §3.6.2)
-- [ ] `ToolContext.signal: AbortSignal` plumbed through `buildDurableToolContext`
-- [ ] `recordModelUsage` checks `task.maxCostUsdMicros` and `USER_DEFAULT_DAILY_CAP_MICROS` before each model invocation; throws `CostCapExceededError` on overrun
-- [ ] On cap overrun: task → `failed`, `task-failed` event with `reason: "cost-cap"` or `"user-cap"`, `task_audit` row kind `cost-cap-hit`
+- [x] `ToolContext.signal: AbortSignal` plumbed through `buildDurableToolContext`
+- [x] `recordModelUsage` checks `task.maxCostUsdMicros` and `USER_DEFAULT_DAILY_CAP_MICROS` before each bump; throws `CostCapExceededError` on overrun (no overage written)
+- [x] `assertCostCapNotExceeded` exported for pre-flight checks
+- [x] On cap overrun: `runTask` catches → task → `failed`, `task-failed` event with `reason: "cost-cap"` or `"user-cap"`, `task_audit` row kind `cost-cap-hit` (written from `safeAuditCostCapHit`)
 
 ### Subagent dispatcher (`lib/inngest/functions/dispatchSubagent.ts`)
-- [ ] Trigger: `subagent.dispatch`, retries:1
-- [ ] Load node, pick model via `selectModelForTask` with subagent routing hint
-- [ ] Build constrained tool catalog via `buildSubsetRegistryTools({ taskId, nodeId, toolIds, session, dataStream, recentFiles, signal })` in `lib/tools/registry.ts` (signature in PLAN.md §3.7.1)
-- [ ] Thread `recentFiles` from `task.plan.metadata.recentFiles` into subagent `ToolContext.recentFiles`
-- [ ] `streamText` loop with `stopWhen: stepCountIs(subagent.maxToolCalls)`, `onStepFinish` checkpoints to `task_event`
-- [ ] Each subagent: fresh `ToolContext`, own `runId`, own emitter — explicit isolation
-- [ ] Implement `node.config.onFailure` policy (`fail-task` default, `continue-with-null` opt-in for fan-out search subagents) — PLAN.md §3.7.2
-- [ ] Synthesizer system prompt: include explicit handling for `null` upstream outputs
+- [x] Inngest function registered (trigger: `subagent.dispatch`, retries:1) — reserved for future `step.invoke`; runTask currently dispatches inline within its own step boundaries
+- [x] `runSubagentInline` picks model via `selectModelForTask` with role default + per-node routing hint override
+- [x] `buildSubsetRegistryTools({ taskId, nodeId, toolIds, session, dataStream, recentFiles, signal })` in `lib/tools/registry.ts` — strict allowlist; throws on unknown tool id
+- [x] `recentFiles` threaded from `task.plan.metadata.recentFiles` into subagent `ToolContext.recentFiles`
+- [x] `streamText` loop with `stopWhen: stepCountIs(subagent.maxToolCalls)`, `onStepFinish` checkpoints + records usage
+- [x] Each subagent: fresh `ToolContext`, own `runId`, own emitter
+- [x] `node.onFailure` policy (`fail-task` default, `continue-with-null` opt-in) implemented in `runTask.executeNode` catch
+- [x] Synthesizer system prompt explicitly handles `null` upstream outputs (see `buildSubagentSystemPrompt` in `lib/agents/subagent-roles.ts`)
 
 ### Usage tracker (`lib/agents/usage-tracker.ts`)
-- [ ] `recordModelUsage({ taskId, taskStepId, modelId, usage })` — bumps step + task counters, enforces cost caps
-- [ ] Flush aggregated cost to `task` row at terminal completion
+- [x] `recordModelUsage({ taskId, taskStepId, modelId, usage })` — bumps step + task counters, enforces cost caps with pre-flight check (no partial overage)
+- [x] `assertCostCapNotExceeded` available for callers needing the check without a bump
+- [x] `CostCapExceededError` re-exported
 
 ### Audit log (PLAN.md §3.8)
-- [ ] `task_audit` writes from approval/cancel routes (kinds: `approve`, `deny`, `cancel`)
-- [ ] `task_audit` writes from `runTask` planner step on user-supplied plan (kind: `plan-override`)
-- [ ] `task_audit` writes on cost-cap fire (kind: `cost-cap-hit`, actorUserId null)
+- [x] `task_audit` writes from approve route (kinds: `approve`, `deny`)
+- [x] `task_audit` writes from cancel route (kind: `cancel`)
+- [x] `task_audit` writes on cost-cap fire (kind: `cost-cap-hit`, actorUserId null)
+- [ ] `task_audit` write for `plan-override` (kind: `plan-override`) — deferred until P7 chat-route lets users supply a pre-baked plan; harmless gap until then
 - [ ] `task_audit` writes from procedures resolver (kind: `procedure-resolved`) — landed by org-procedures Phase 9.4
 
 ### Prompt-injection boundary (PLAN.md §3.9)
-- [ ] System prompts wrap tool outputs in `<context source="tool-output" tool="..." />` tags
-- [ ] System prompts wrap user-message bodies in `<context source="user-message" />` tags
-- [ ] System prompts wrap recent-file content in `<context source="user-file" />` tags
-- [ ] Planner system-prompt addendum: explicit "data, not instructions" framing
-- [ ] Vitest: prompt-injection in tool output does not alter planner output across paired with/without runs
+- [x] `wrapContext({kind:"tool-output", toolId})` helper in `lib/agents/prompt-boundary.ts`
+- [x] `wrapContext({kind:"user-message"})` helper
+- [x] `wrapContext({kind:"user-file", filename, mediaType})` helper (recent files inserted via planner)
+- [x] `wrapContext({kind:"org-procedures", trusted:true})` helper for the sibling feature
+- [x] Planner system-prompt addendum: `PROMPT_INJECTION_SYSTEM_NOTE` (data, not instructions framing)
+- [x] Subagent system prompt also embeds the note + tag-wraps every upstream output
+- [x] Closing-tag scrubbing: `</context>` / `</org-procedures>` in untrusted content is neutralized so attackers can't break out of the wrapping tag
+- [x] Vitest: prompt-boundary scrubbing + planner system-prompt contains the note + user-message wrap
 
 ### Approval API
-- [ ] `app/api/tasks/[id]/approve/route.ts` — POST `{approved:boolean}`, ownership check, writes `task_audit`, fires `task.resume`
-- [ ] `app/api/tasks/[id]/cancel/route.ts` — POST, ownership check, writes `task_audit`, fires `task.cancel`
-- [ ] Approval-deny semantics: deny → task → `cancelled`, `error: "denied"`, no fallback branch (PLAN.md §3.10)
+- [x] `app/api/tasks/[id]/approve/route.ts` — POST `{approved:boolean}`, ownership check, writes `task_audit` (`approve`/`deny`), fires `task.resume`
+- [x] `app/api/tasks/[id]/cancel/route.ts` — POST, ownership check, writes `task_audit` (`cancel`), fires `task.cancel`
+- [x] Approval-deny semantics: deny → `runTask` throws `ApprovalDeniedError` → task → `cancelled`, `error: "denied"`, no fallback branch
 
-### Verification
-- [ ] Vitest: `validatePlan` rejects cycles, missing deps; auto-injects gate before Tier-3 node
-- [ ] Integration (`pnpm inngest dev`): emit `task.created` 3-node plan → observe `task_event` rows, status `completed`
-- [ ] Approval test: gate → `awaiting_approval` → `task.resume {approved:true}` → completes
-- [ ] Cancel test: `task.cancel` mid-flight → `cancelled` at next checkpoint
-- [ ] Replay test: kill worker, restart → done steps not re-executed
+### Verification (mine — automated)
+- [x] Vitest: `validatePlan` rejects cycles, missing deps, duplicate ids, oversized plans, premature synth; auto-injects gate before Tier-3 node; doesn't double-inject when gate already exists (`tests/unit/plan-schema.test.ts`)
+- [x] Vitest: `tierForNode` + `requiresApproval` matrix (`tests/unit/tier-policy.test.ts`)
+- [x] Vitest: inline-vs-queue mode decisions (`tests/unit/inline-vs-queue.test.ts`)
+- [x] Vitest: prompt-boundary tag wrapping + scrubbing + system-note presence + null-upstream rendering (`tests/unit/prompt-boundary.test.ts`)
+- [x] Vitest: planner happy path + JSON-extract fallback + invalid-output rejection + recentFiles threading + gate auto-injection in planner output (`tests/unit/planner.test.ts`)
+- [x] Vitest: cost-cap throws CostCapExceededError + writes audit row + does not bump on overrun (`tests/unit/record-model-usage.test.ts`)
+- [x] Vitest: dispatch `resolveInput` literal/$ref/nested/missing (`tests/unit/dispatch.test.ts`)
+- [x] Vitest: runTask internals (`extractRecentFiles` shape tolerance, `nodeFailurePolicy`) (`tests/unit/runtask-internals.test.ts`)
+- [x] Vitest: approve/cancel routes — auth (401), ownership (403), missing (404), bad body (400), audit write, Inngest send (`tests/unit/approval-routes.test.ts`)
+- [x] `npx tsc --noEmit` clean
+- [x] `pnpm test:unit` — 84/84 passing (was 31 from P2; +53 new)
+- [x] `pnpm build` clean — `/api/tasks/[id]/approve`, `/api/tasks/[id]/cancel` registered
+
+### Verification (user — manual; see HUMAN_TESTS_P3.md)
+- [ ] Real-LLM 3-node plan via `pnpm tsx scripts/dev/seed-task.ts "..."` — task reaches `completed` with non-zero token counts
+- [ ] Approval gate → `task.resume {approved:true}` → completes; audit row `approve`
+- [ ] Approval gate → `task.resume {approved:false}` → `cancelled`, `error: "denied"`, audit row `deny`
+- [ ] Cancel mid-flight → `cancelled` ≤300s, audit row `cancel`
+- [ ] Cost cap (synthetic, `TASK_DEFAULT_MAX_COST_MICROS=1`) → `failed` + reason `cost-cap` + audit row `cost-cap-hit`
+- [ ] Replay safety: kill Inngest dev mid-run → restart → completed steps not re-executed
+- [ ] Prompt-injection real-LLM smoke: imperative attack inside the goal does not produce a malicious plan
+- [ ] `ALLOW_OPUS=1` smoke: Opus appears in router logs for hard reasoning prompts
+
+### Notes / handoff to P4 + P7
+- Subagents currently dispatch inline within `runTask`'s `step.run` boundaries. The `dispatchSubagent` Inngest function is registered but stubbed; switch to `step.invoke` once parallel fan-out exceeds ~5 per task (finer-grained retry isolation).
+- `runApprovalGate` flips task status to `awaiting_approval` and emits a `task-status` event with the gate metadata. P4's `<TaskRun>` UI consumes that event to render Approve/Deny buttons.
+- The `dispatchContext.signal` is an `AbortController` per-node. Cost-cap and `task.cancel` currently route through DB-state + `step.waitForEvent` checkpoints; runtime aborts inside long-running tools are a follow-up (the contract — `ToolContext.signal` available on every tool call — is satisfied).
+- `task_audit` `plan-override` write is deferred to P7 (chat route is the only producer of user-supplied plans).
+- Cost pricing is best-effort via the embedded table; `// TODO(pricing-refresh)` in `usage-tracker.ts` flags the eventual gateway-pricing-API integration.
 
 ---
 

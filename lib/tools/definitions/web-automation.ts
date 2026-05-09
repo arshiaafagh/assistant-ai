@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { Tool } from "../types";
 import { runWebAutomation } from "@/lib/browser-control";
+import type { Tool } from "../types";
 
 /**
  * Web automation catalog tool — thin wrapper over lib/browser-control/.

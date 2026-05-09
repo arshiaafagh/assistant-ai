@@ -10,9 +10,9 @@ import {
   gte,
   inArray,
   lt,
+  type SQL,
   sql,
   sum,
-  type SQL,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -25,22 +25,22 @@ import {
   chat,
   type DBMessage,
   document,
-  generatedFile,
   type GeneratedFileRow,
+  generatedFile,
   message,
   type Suggestion,
   stream,
   suggestion,
-  task,
   type Task,
-  taskAudit,
   type TaskAudit,
-  taskEvent,
   type TaskEvent,
-  taskSchedule,
   type TaskSchedule,
-  taskStep,
   type TaskStep,
+  task,
+  taskAudit,
+  taskEvent,
+  taskSchedule,
+  taskStep,
   type User,
   user,
   vote,
@@ -741,10 +741,10 @@ export async function getExpiredGeneratedFiles({
   }
 }
 
-export async function deleteGeneratedFilesByIds(
-  ids: string[]
-): Promise<void> {
-  if (ids.length === 0) { return; }
+export async function deleteGeneratedFilesByIds(ids: string[]): Promise<void> {
+  if (ids.length === 0) {
+    return;
+  }
   try {
     await db
       .delete(generatedFile)
@@ -850,10 +850,10 @@ export async function updateTaskStatus({
       .update(task)
       .set({
         status,
-        ...(error !== undefined ? { error } : {}),
-        ...(inngestRunId !== undefined ? { inngestRunId } : {}),
-        ...(startedAt !== undefined ? { startedAt } : {}),
-        ...(completedAt !== undefined ? { completedAt } : {}),
+        ...(error === undefined ? {} : { error }),
+        ...(inngestRunId === undefined ? {} : { inngestRunId }),
+        ...(startedAt === undefined ? {} : { startedAt }),
+        ...(completedAt === undefined ? {} : { completedAt }),
         updatedAt: new Date(),
       })
       .where(eq(task.id, id))
@@ -880,7 +880,7 @@ export async function updateTaskPlan({
       .update(task)
       .set({
         plan,
-        ...(tier !== undefined ? { tier } : {}),
+        ...(tier === undefined ? {} : { tier }),
         updatedAt: new Date(),
       })
       .where(eq(task.id, id))
@@ -902,11 +902,7 @@ export async function appendTaskEvent(data: {
   payload?: unknown;
 }): Promise<void> {
   try {
-    await db
-      .insert(taskEvent)
-      .values(data)
-      .onConflictDoNothing()
-      .execute();
+    await db.insert(taskEvent).values(data).onConflictDoNothing().execute();
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",
@@ -983,7 +979,11 @@ export async function markTaskStepRunning(
   try {
     await db
       .update(taskStep)
-      .set({ status: "running", startedAt: new Date(), attemptCount: sql`${taskStep.attemptCount} + 1` })
+      .set({
+        status: "running",
+        startedAt: new Date(),
+        attemptCount: sql`${taskStep.attemptCount} + 1`,
+      })
       .where(and(eq(taskStep.taskId, taskId), eq(taskStep.nodeId, nodeId)))
       .execute();
   } catch (_error) {
@@ -1020,11 +1020,11 @@ export async function updateTaskStep({
       .update(taskStep)
       .set({
         status,
-        ...(output !== undefined ? { output } : {}),
-        ...(error !== undefined ? { error } : {}),
-        ...(tokensInput !== undefined ? { tokensInput } : {}),
-        ...(tokensOutput !== undefined ? { tokensOutput } : {}),
-        ...(costUsdMicros !== undefined ? { costUsdMicros } : {}),
+        ...(output === undefined ? {} : { output }),
+        ...(error === undefined ? {} : { error }),
+        ...(tokensInput === undefined ? {} : { tokensInput }),
+        ...(tokensOutput === undefined ? {} : { tokensOutput }),
+        ...(costUsdMicros === undefined ? {} : { costUsdMicros }),
         completedAt: completedAt ?? new Date(),
       })
       .where(and(eq(taskStep.taskId, taskId), eq(taskStep.nodeId, nodeId)))
@@ -1034,6 +1034,72 @@ export async function updateTaskStep({
       "bad_request:database",
       "Failed to update task step"
     );
+  }
+}
+
+/**
+ * Atomically increment usage counters on a `task_step` row. Used by
+ * `recordModelUsage` (lib/agents/usage-tracker.ts). Unlike `updateTaskStep`
+ * which overwrites, this adds — a single step may make many model calls.
+ */
+export async function bumpTaskStepUsage({
+  taskId,
+  nodeId,
+  tokensInput,
+  tokensOutput,
+  costUsdMicros,
+}: {
+  taskId: string;
+  nodeId: string;
+  tokensInput: number;
+  tokensOutput: number;
+  costUsdMicros: number;
+}): Promise<void> {
+  try {
+    await db
+      .update(taskStep)
+      .set({
+        tokensInput: sql`${taskStep.tokensInput} + ${tokensInput}`,
+        tokensOutput: sql`${taskStep.tokensOutput} + ${tokensOutput}`,
+        costUsdMicros: sql`${taskStep.costUsdMicros} + ${costUsdMicros}`,
+      })
+      .where(and(eq(taskStep.taskId, taskId), eq(taskStep.nodeId, nodeId)))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to bump task step usage"
+    );
+  }
+}
+
+/**
+ * Atomically increment usage counters on a `task` row. See `bumpTaskStepUsage`.
+ */
+export async function bumpTaskUsage({
+  taskId,
+  tokensInput,
+  tokensOutput,
+  costUsdMicros,
+}: {
+  taskId: string;
+  tokensInput: number;
+  tokensOutput: number;
+  costUsdMicros: number;
+}): Promise<void> {
+  try {
+    await db
+      .update(task)
+      .set({
+        tokensInput: sql`${task.tokensInput} + ${tokensInput}`,
+        tokensOutput: sql`${task.tokensOutput} + ${tokensOutput}`,
+        costUsdMicros: sql`${task.costUsdMicros} + ${costUsdMicros}`,
+        updatedAt: new Date(),
+      })
+      .where(eq(task.id, taskId))
+      .execute();
+  } catch (_error) {
+    throw new ChatbotError("bad_request:database", "Failed to bump task usage");
   }
 }
 
@@ -1120,10 +1186,7 @@ export async function updateSchedule({
       .where(eq(taskSchedule.id, id))
       .execute();
   } catch (_error) {
-    throw new ChatbotError(
-      "bad_request:database",
-      "Failed to update schedule"
-    );
+    throw new ChatbotError("bad_request:database", "Failed to update schedule");
   }
 }
 
@@ -1131,10 +1194,7 @@ export async function deleteSchedule(id: string): Promise<void> {
   try {
     await db.delete(taskSchedule).where(eq(taskSchedule.id, id)).execute();
   } catch (_error) {
-    throw new ChatbotError(
-      "bad_request:database",
-      "Failed to delete schedule"
-    );
+    throw new ChatbotError("bad_request:database", "Failed to delete schedule");
   }
 }
 

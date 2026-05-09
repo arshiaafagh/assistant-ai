@@ -1,3 +1,6 @@
-// Function registry — populated with real functions in P3 (runTask, dispatchSubagent) and P5 (scheduleTicker, scheduleFire).
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const functions: any[] = [];
+import { dispatchSubagent } from "./dispatchSubagent";
+import { runTask } from "./runTask";
+
+// Function registry — passed to `serve` from app/api/inngest/route.ts.
+// Add scheduleTicker / scheduleFire here in P5.
+export const functions = [runTask, dispatchSubagent];

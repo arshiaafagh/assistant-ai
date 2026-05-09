@@ -12,13 +12,8 @@ import { after } from "next/server";
 import { createResumableStreamContext } from "resumable-stream";
 import { auth, type UserType } from "@/app/(auth)/auth";
 import { entitlementsByUserType } from "@/lib/ai/entitlements";
-import {
-  allowedModelIds,
-  chatModels,
-  DEFAULT_CHAT_MODEL,
-  getCapabilities,
-  type ModelCapabilities,
-} from "@/lib/ai/models";
+import { selectChatModelForTurn } from "@/lib/ai/model-router";
+import { chatModels } from "@/lib/ai/models";
 import { type RequestHints, systemPrompt } from "@/lib/ai/prompts";
 import { getLanguageModel } from "@/lib/ai/providers";
 import { createDocument } from "@/lib/ai/tools/create-document";
@@ -105,63 +100,6 @@ const MODEL_SUPPORTED_FILE_MEDIA_TYPES = new Set([
   "image/webp",
 ]);
 
-const PREFERRED_VISION_MODEL_IDS = ["mistral/mistral-small"];
-
-function hasModelSupportedImage(messages: ChatMessage[]) {
-  return messages.some(
-    (message) =>
-      message.role === "user" &&
-      message.parts.some((part) => {
-        if (part.type !== "file") {
-          return false;
-        }
-
-        const mediaType = (part as typeof part & { mediaType?: string })
-          .mediaType;
-        return Boolean(
-          mediaType && MODEL_SUPPORTED_FILE_MEDIA_TYPES.has(mediaType)
-        );
-      })
-  );
-}
-
-function selectChatModelForMessages({
-  modelCapabilities,
-  requestedModelId,
-  uiMessages,
-}: {
-  modelCapabilities: Record<string, ModelCapabilities>;
-  requestedModelId: string;
-  uiMessages: ChatMessage[];
-}) {
-  if (
-    !hasModelSupportedImage(uiMessages) ||
-    modelCapabilities[requestedModelId]?.vision
-  ) {
-    return requestedModelId;
-  }
-
-  const visionModelId =
-    PREFERRED_VISION_MODEL_IDS.find(
-      (modelId) =>
-        allowedModelIds.has(modelId) && modelCapabilities[modelId]?.vision
-    ) ?? chatModels.find((model) => modelCapabilities[model.id]?.vision)?.id;
-
-  if (!visionModelId) {
-    console.warn("[CHAT_API] image request has no configured vision model", {
-      requestedModelId,
-    });
-    return requestedModelId;
-  }
-
-  console.log("[CHAT_API] routing image request to vision model", {
-    requestedModelId,
-    selectedModelId: visionModelId,
-  });
-
-  return visionModelId;
-}
-
 function sanitizeMessagesForModel(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((message) => {
     if (message.role !== "user") {
@@ -233,7 +171,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { id, message, messages, selectedChatModel, selectedVisibilityType } =
+    const { id, message, messages, routerHints, selectedVisibilityType } =
       requestBody;
 
     const [, session] = await Promise.all([
@@ -244,10 +182,6 @@ export async function POST(request: Request) {
     if (!session?.user) {
       return new ChatbotError("unauthorized:chat").toResponse();
     }
-
-    const chatModel = allowedModelIds.has(selectedChatModel)
-      ? selectedChatModel
-      : DEFAULT_CHAT_MODEL;
 
     await checkIpRateLimit(ipAddress(request));
 
@@ -345,16 +279,14 @@ export async function POST(request: Request) {
       });
     }
 
-    const modelCapabilities = await getCapabilities();
-    const effectiveChatModel = selectChatModelForMessages({
-      modelCapabilities,
-      requestedModelId: chatModel,
+    const routedModel = await selectChatModelForTurn({
       uiMessages,
+      hints: routerHints,
     });
+    const effectiveChatModel = routedModel.id;
     const modelConfig = chatModels.find((m) => m.id === effectiveChatModel);
-    const capabilities = modelCapabilities[effectiveChatModel];
-    const isReasoningModel = capabilities?.reasoning === true;
-    const supportsTools = capabilities?.tools === true;
+    const isReasoningModel = routedModel.capabilities.reasoning;
+    const supportsTools = routedModel.capabilities.tools;
 
     const modelMessages = await convertToModelMessages(
       sanitizeMessagesForModel(uiMessages)
@@ -363,11 +295,18 @@ export async function POST(request: Request) {
     const stream = createUIMessageStream({
       originalMessages: isToolApprovalFlow ? uiMessages : undefined,
       execute: async ({ writer: dataStream }) => {
+        dataStream.write({
+          type: "data-model-used",
+          data: { modelId: effectiveChatModel, label: routedModel.label },
+          transient: false,
+        });
+
         const registryTools = buildRegistryTools({
           session,
           dataStream,
           recentFiles: getRecentUserFiles(uiMessages),
           modelId: effectiveChatModel,
+          chatModelLabel: routedModel.label,
         });
 
         const result = streamText({

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  taskCreatedDataSchema,
-  taskCancelDataSchema,
-  taskResumeDataSchema,
   scheduleFireDataSchema,
   subagentDispatchDataSchema,
+  taskCancelDataSchema,
+  taskCreatedDataSchema,
+  taskResumeDataSchema,
 } from "@/lib/inngest/events";
 
 describe("Inngest event schemas — round-trip", () => {
@@ -18,7 +18,9 @@ describe("Inngest event schemas — round-trip", () => {
 
   it("task.created rejects missing userId", () => {
     expect(() =>
-      taskCreatedDataSchema.parse({ taskId: "00000000-0000-0000-0000-000000000001" })
+      taskCreatedDataSchema.parse({
+        taskId: "00000000-0000-0000-0000-000000000001",
+      })
     ).toThrow();
   });
 
@@ -72,7 +74,13 @@ describe("Inngest event schemas — round-trip", () => {
       taskResumeDataSchema,
     ];
     for (const schema of schemas) {
-      expect(() => schema.parse({ taskId: "not-a-uuid", userId: "also-not", approved: true })).toThrow();
+      expect(() =>
+        schema.parse({
+          taskId: "not-a-uuid",
+          userId: "also-not",
+          approved: true,
+        })
+      ).toThrow();
     }
   });
 });

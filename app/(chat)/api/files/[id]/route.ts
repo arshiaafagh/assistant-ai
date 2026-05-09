@@ -27,9 +27,9 @@ export async function GET(
   }
 
   const localFilePath =
-    process.env.NODE_ENV !== "production"
-      ? resolveLocalGeneratedFilePath(row.blobUrl)
-      : null;
+    process.env.NODE_ENV === "production"
+      ? null
+      : resolveLocalGeneratedFilePath(row.blobUrl);
   if (localFilePath) {
     const data = await readFile(localFilePath).catch(() => null);
     if (!data) {

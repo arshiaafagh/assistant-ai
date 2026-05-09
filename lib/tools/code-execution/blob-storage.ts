@@ -9,7 +9,7 @@ import {
   getExpiredGeneratedFiles,
   insertGeneratedFile,
 } from "@/lib/db/queries";
-import { GENERATED_CODE_BLOB_PREFIX, CODE_EXECUTION_LIMITS } from "./config";
+import { CODE_EXECUTION_LIMITS, GENERATED_CODE_BLOB_PREFIX } from "./config";
 import type { PythonExecutionResult } from "./python-runner";
 
 export type StoredGeneratedFile = {
@@ -112,9 +112,11 @@ async function storeGeneratedFilesLocally({
   const runPrefix = safeSegment(runId);
 
   for (const file of files) {
-    const relativePath = [userPrefix, runPrefix, safeSegment(file.filename)].join(
-      "/"
-    );
+    const relativePath = [
+      userPrefix,
+      runPrefix,
+      safeSegment(file.filename),
+    ].join("/");
     const filePath = resolve(
       process.cwd(),
       LOCAL_GENERATED_FILES_DIR,
@@ -231,7 +233,9 @@ export async function runRetentionForAllUsers(): Promise<{
       retentionMaxFiles: CODE_EXECUTION_LIMITS.retentionMaxFilesPerUser,
     });
 
-    if (expired.length === 0) { continue; }
+    if (expired.length === 0) {
+      continue;
+    }
 
     const blobUrls = expired.map((r) => r.blobUrl);
     await del(blobUrls).catch(() => undefined);

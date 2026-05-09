@@ -174,10 +174,7 @@ export const browserWorkflow = pgTable(
       .notNull()
       .default([]),
     steps: json("steps").$type<WorkflowStep[]>().notNull(),
-    variables: json("variables")
-      .$type<VariableDef[]>()
-      .notNull()
-      .default([]),
+    variables: json("variables").$type<VariableDef[]>().notNull().default([]),
     source: varchar("source", {
       enum: ["ai-discovered", "hand-authored", "self-healed"],
     }).notNull(),
@@ -215,13 +212,11 @@ export const browserWorkflow = pgTable(
   (table) => ({
     domainIdx: index("BrowserWorkflow_domain_idx").on(table.targetDomain),
     statusIdx: index("BrowserWorkflow_status_idx").on(table.status),
-    lastUsedAtIdx: index("BrowserWorkflow_lastUsedAt_idx").on(
-      table.lastUsedAt,
-    ),
+    lastUsedAtIdx: index("BrowserWorkflow_lastUsedAt_idx").on(table.lastUsedAt),
     handAuthoredIdx: index("BrowserWorkflow_handAuthored_idx").on(
-      table.handAuthoredId,
+      table.handAuthoredId
     ),
-  }),
+  })
 );
 
 export type BrowserWorkflow = InferSelectModel<typeof browserWorkflow>;
@@ -256,7 +251,7 @@ export const workflowRun = pgTable(
     workflowIdx: index("WorkflowRun_workflow_idx").on(table.workflowId),
     userIdx: index("WorkflowRun_user_idx").on(table.userId),
     createdAtIdx: index("WorkflowRun_createdAt_idx").on(table.createdAt),
-  }),
+  })
 );
 
 export type WorkflowRun = InferSelectModel<typeof workflowRun>;
@@ -279,9 +274,9 @@ export const platformCredential = pgTable(
   },
   (table) => ({
     userPlatformUnique: uniqueIndex(
-      "PlatformCredential_user_platform_unique",
+      "PlatformCredential_user_platform_unique"
     ).on(table.userId, table.platformDomain),
-  }),
+  })
 );
 
 export type PlatformCredential = InferSelectModel<typeof platformCredential>;
@@ -303,11 +298,12 @@ export const platformSession = pgTable(
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
   (table) => ({
-    userPlatformUnique: uniqueIndex(
-      "PlatformSession_user_platform_unique",
-    ).on(table.userId, table.platformDomain),
+    userPlatformUnique: uniqueIndex("PlatformSession_user_platform_unique").on(
+      table.userId,
+      table.platformDomain
+    ),
     expiresAtIdx: index("PlatformSession_expiresAt_idx").on(table.expiresAt),
-  }),
+  })
 );
 
 export type PlatformSession = InferSelectModel<typeof platformSession>;
@@ -340,7 +336,7 @@ export const taskSchedule = pgTable(
   (table) => ({
     userIdx: index("task_schedule_user_idx").on(table.userId),
     enabledIdx: index("task_schedule_enabled_idx").on(table.enabled),
-  }),
+  })
 );
 
 export type TaskSchedule = InferSelectModel<typeof taskSchedule>;
@@ -353,9 +349,7 @@ export const task = pgTable(
       .notNull()
       .references(() => user.id),
     chatId: uuid("chatId").references(() => chat.id),
-    parentTaskId: uuid("parentTaskId").references(
-      (): AnyPgColumn => task.id,
-    ),
+    parentTaskId: uuid("parentTaskId").references((): AnyPgColumn => task.id),
     triggerKind: varchar("triggerKind", {
       enum: ["chat", "schedule", "cron", "manual"],
     }).notNull(),
@@ -400,7 +394,7 @@ export const task = pgTable(
     parentIdx: index("task_parent_idx").on(table.parentTaskId),
     scheduleIdx: index("task_schedule_idx").on(table.scheduleId),
     createdAtIdx: index("task_createdAt_idx").on(table.createdAt),
-  }),
+  })
 );
 
 export type Task = InferSelectModel<typeof task>;
@@ -437,9 +431,9 @@ export const taskStep = pgTable(
   (table) => ({
     taskNodeUnique: uniqueIndex("task_step_taskId_nodeId_unique").on(
       table.taskId,
-      table.nodeId,
+      table.nodeId
     ),
-  }),
+  })
 );
 
 export type TaskStep = InferSelectModel<typeof taskStep>;
@@ -459,9 +453,9 @@ export const taskEvent = pgTable(
   (table) => ({
     taskSeqUnique: uniqueIndex("task_event_taskId_seq_unique").on(
       table.taskId,
-      table.seq,
+      table.seq
     ),
-  }),
+  })
 );
 
 export type TaskEvent = InferSelectModel<typeof taskEvent>;
@@ -492,9 +486,9 @@ export const taskAudit = pgTable(
   (table) => ({
     taskCreatedAtIdx: index("task_audit_taskId_createdAt_idx").on(
       table.taskId,
-      table.createdAt,
+      table.createdAt
     ),
-  }),
+  })
 );
 
 export type TaskAudit = InferSelectModel<typeof taskAudit>;

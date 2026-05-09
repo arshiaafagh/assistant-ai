@@ -81,8 +81,12 @@ async function runBashOrNodeInVercelSandbox(
     // Cut network before user code runs.
     await sandbox.updateNetworkPolicy("deny-all").catch(() => undefined);
 
-    const stdoutWriter = new CappedWritable(CODE_EXECUTION_LIMITS.stdoutMaxBytes);
-    const stderrWriter = new CappedWritable(CODE_EXECUTION_LIMITS.stderrMaxBytes);
+    const stdoutWriter = new CappedWritable(
+      CODE_EXECUTION_LIMITS.stdoutMaxBytes
+    );
+    const stderrWriter = new CappedWritable(
+      CODE_EXECUTION_LIMITS.stderrMaxBytes
+    );
 
     const controller = new AbortController();
     const timer = setTimeout(

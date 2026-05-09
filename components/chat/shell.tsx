@@ -42,8 +42,6 @@ export function ChatShell() {
     isReadonly,
     isLoading,
     votes,
-    currentModelId,
-    setCurrentModelId,
     showCreditCardAlert,
     setShowCreditCardAlert,
   } = useActiveChat();
@@ -101,7 +99,6 @@ export function ChatShell() {
                 setEditingMessage(msg);
               }}
               regenerate={regenerate}
-              selectedModelId={currentModelId}
               setMessages={setMessages}
               status={status}
               votes={votes}
@@ -120,8 +117,6 @@ export function ChatShell() {
                     setEditingMessage(null);
                     setInput("");
                   }}
-                  onModelChange={setCurrentModelId}
-                  selectedModelId={currentModelId}
                   selectedVisibilityType={visibilityType}
                   sendMessage={
                     editingMessage
@@ -157,7 +152,6 @@ export function ChatShell() {
           isReadonly={isReadonly}
           messages={messages}
           regenerate={regenerate}
-          selectedModelId={currentModelId}
           selectedVisibilityType={visibilityType}
           sendMessage={sendMessage}
           setAttachments={setAttachments}

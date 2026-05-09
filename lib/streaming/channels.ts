@@ -25,7 +25,7 @@ export type TaskChannelEvent = TaskLifecycleEvent;
 
 const STREAM_PREFIX = "task:";
 const STREAM_MAXLEN = 10_000;
-const XREAD_BLOCK_MS = 5_000;
+const XREAD_BLOCK_MS = 5000;
 
 let redisClient: ReturnType<typeof createClient> | null = null;
 
@@ -130,10 +130,10 @@ export async function* subscribeRedisTaskStream(
     let response: any | null = null;
 
     try {
-      response = await redis.xRead(
-        [{ key, id: lastId }],
-        { COUNT: 100, BLOCK: XREAD_BLOCK_MS }
-      );
+      response = await redis.xRead([{ key, id: lastId }], {
+        COUNT: 100,
+        BLOCK: XREAD_BLOCK_MS,
+      });
     } catch {
       yield* dbPollingFallback(taskId, sinceSeq);
       return;
@@ -187,7 +187,7 @@ async function* dbPollingFallback(
   sinceSeq: number
 ): AsyncGenerator<TaskEvent> {
   let lastSeq = sinceSeq;
-  const POLL_INTERVAL_MS = 2_000;
+  const POLL_INTERVAL_MS = 2000;
   const MAX_POLLS = 900; // 30 min at 2s interval
 
   for (let i = 0; i < MAX_POLLS; i++) {

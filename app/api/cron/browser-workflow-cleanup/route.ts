@@ -16,7 +16,6 @@ import { db } from "@/lib/db";
 import { browserWorkflow, platformSession } from "@/lib/db/schema";
 
 export const maxDuration = 300;
-export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const authHeader = request.headers.get("authorization");

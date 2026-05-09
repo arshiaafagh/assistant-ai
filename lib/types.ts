@@ -42,6 +42,8 @@ export type CustomUIDataTypes = {
   finish: null;
   "chat-title": string;
   "tool-progress": ToolProgressPayload;
+  /** Server-chosen model for the current turn — drives the read-only badge. */
+  "model-used": { modelId: string; label: string };
 };
 
 export type ChatMessage = UIMessage<

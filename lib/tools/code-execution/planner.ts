@@ -234,7 +234,7 @@ Notes:
 - For bash: requirements and systemPackages may both be empty if only coreutils/jq/zip/tar are needed.
 - For python: systemPackages should be empty unless the task explicitly needs a system binary alongside Python.`;
 
-  const text = await generateWithRoutedModel({
+  const { text } = await generateWithRoutedModel({
     // codeMaxChars is 24k chars (~6-8k tokens for typical code, up to ~9k
     // for very dense code). JSON wrapper + summary + fileDecisionReason adds
     // ~800 tokens. 16,384 gives ~2x headroom over the expected worst case.

@@ -9,7 +9,8 @@ import { gateway } from "ai";
 export const browserExtractorAgent = new Agent({
   id: "browser-extractor",
   name: "browser-extractor",
-  description: "Extracts structured data from a page snapshot per a given schema.",
+  description:
+    "Extracts structured data from a page snapshot per a given schema.",
   instructions:
     "Extract structured data from the provided page snapshot. Return strict JSON matching the schema. No commentary, no preamble.",
   model: gateway.languageModel("anthropic/claude-haiku-4-5"),
@@ -26,7 +27,7 @@ export const browserValidatorAgent = new Agent({
   name: "browser-validator",
   description: "Validates whether a browser task was completed successfully.",
   instructions:
-    "Given a user goal and the final page state, decide whether the goal was achieved. Return strict JSON: { \"valid\": true|false, \"confidence\": 0.0..1.0, \"reason\": \"...\" }. No preamble.",
+    'Given a user goal and the final page state, decide whether the goal was achieved. Return strict JSON: { "valid": true|false, "confidence": 0.0..1.0, "reason": "..." }. No preamble.',
   model: gateway.languageModel("anthropic/claude-haiku-4-5"),
   tools: {},
 });

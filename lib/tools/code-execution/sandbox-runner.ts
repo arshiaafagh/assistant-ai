@@ -1,10 +1,7 @@
 import "server-only";
 
 import { Sandbox } from "@vercel/sandbox";
-import {
-  CODE_EXECUTION_LIMITS,
-  PREINSTALLED_PYTHON_PACKAGES,
-} from "./config";
+import { CODE_EXECUTION_LIMITS, PREINSTALLED_PYTHON_PACKAGES } from "./config";
 import {
   CappedWritable,
   type CollectedFile,
@@ -56,7 +53,6 @@ const IMPORT_NAME_BY_PIP_NAME: Record<string, string> = {
 function importNameFor(pipName: string): string {
   return IMPORT_NAME_BY_PIP_NAME[pipName] ?? pipName.replace(/-/g, "_");
 }
-
 
 function pipSpec(name: string, pin?: string): string {
   return pin ? `${name}==${pin}` : name;

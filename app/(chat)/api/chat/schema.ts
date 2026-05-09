@@ -40,12 +40,24 @@ const toolApprovalMessageSchema = z.object({
   parts: z.array(z.record(z.unknown())),
 });
 
+/**
+ * Optional hints from the client to nudge server-side model routing.
+ * Never authoritative — the server picks the model. See
+ * `selectChatModelForTurn` in `lib/ai/model-router.ts`.
+ */
+const routerHintsSchema = z
+  .object({
+    taskType: z.string().min(1).max(64).optional(),
+    preferredQualities: z.array(z.string().min(1).max(48)).max(8).optional(),
+  })
+  .strict();
+
 export const postRequestBodySchema = z.object({
   id: z.string().uuid(),
   message: userMessageSchema.optional(),
   messages: z.array(toolApprovalMessageSchema).optional(),
-  selectedChatModel: z.string(),
   selectedVisibilityType: z.enum(["public", "private"]),
+  routerHints: routerHintsSchema.optional(),
 });
 
 export type PostRequestBody = z.infer<typeof postRequestBodySchema>;

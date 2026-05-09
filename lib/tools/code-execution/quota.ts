@@ -78,7 +78,9 @@ export async function checkDailyQuota(userId: string): Promise<void> {
   }
 }
 
-export async function acquireSlot(userId: string): Promise<() => Promise<void>> {
+export async function acquireSlot(
+  userId: string
+): Promise<() => Promise<void>> {
   const redis = getClient();
 
   if (!redis?.isReady) {
@@ -87,11 +89,7 @@ export async function acquireSlot(userId: string): Promise<() => Promise<void>> 
 
   const key = `codeexec:concurrent:${userId}`;
 
-  const [count] = await redis
-    .multi()
-    .incr(key)
-    .expire(key, 120, "NX")
-    .exec();
+  const [count] = await redis.multi().incr(key).expire(key, 120, "NX").exec();
 
   if (
     typeof count === "number" &&

@@ -153,7 +153,7 @@ Return only valid JSON with this exact shape:
     outputPreference,
   });
 
-  const text = await generateWithRoutedModel({
+  const { text } = await generateWithRoutedModel({
     model,
     prompt,
     maxTokens: 4096,

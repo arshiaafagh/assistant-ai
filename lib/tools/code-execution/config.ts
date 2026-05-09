@@ -1,5 +1,5 @@
 export const CODE_EXECUTION_LIMITS = {
-  promptMaxChars: 8_000,
+  promptMaxChars: 8000,
   codeMaxChars: 24_000,
   timeoutMs: 60_000,
   installTimeoutMs: 90_000,

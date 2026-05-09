@@ -52,7 +52,10 @@ const EMPTY_SELECTOR: SkillSelector = {
   outputFormats: [],
 };
 
-function parseSkillMarkdown(raw: string, skillId: string): ParsedSkillFrontmatter {
+function parseSkillMarkdown(
+  raw: string,
+  skillId: string
+): ParsedSkillFrontmatter {
   const trimmed = raw.trimStart();
   const fallback = (body: string): ParsedSkillFrontmatter => ({
     name: skillId,

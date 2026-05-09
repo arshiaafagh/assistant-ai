@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { CheckIcon, CircleAlertIcon, LoaderIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type {
+  BrowserAction,
+  BrowserRunState,
+  ToolRunStep,
+} from "@/components/chat/tool-runs-provider";
 import { cn } from "@/lib/utils";
-import type { BrowserAction, BrowserRunState, ToolRunStep } from "@/components/chat/tool-runs-provider";
 
 type BrowserControlPanelProps = {
   browserState: BrowserRunState;
@@ -179,7 +183,8 @@ export function BrowserControlPanel({
           className="flex-[3] overflow-y-auto px-3 py-2"
           onScroll={(e) => {
             const el = e.currentTarget;
-            const atBottom = el.scrollHeight - el.scrollTop <= el.clientHeight + 32;
+            const atBottom =
+              el.scrollHeight - el.scrollTop <= el.clientHeight + 32;
             setUserScrolled(!atBottom);
           }}
           ref={logRef}

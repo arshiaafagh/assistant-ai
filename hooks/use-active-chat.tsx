@@ -22,7 +22,6 @@ import { getChatHistoryPaginationKey } from "@/components/chat/sidebar-history";
 import { toast } from "@/components/chat/toast";
 import type { VisibilityType } from "@/components/chat/visibility-selector";
 import { useAutoResume } from "@/hooks/use-auto-resume";
-import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import type { Vote } from "@/lib/db/schema";
 import { ChatbotError } from "@/lib/errors";
 import type { ChatMessage } from "@/lib/types";
@@ -43,8 +42,8 @@ type ActiveChatContextValue = {
   isReadonly: boolean;
   isLoading: boolean;
   votes: Vote[] | undefined;
-  currentModelId: string;
-  setCurrentModelId: (id: string) => void;
+  /** Server-chosen model for the most recent turn — informational only. */
+  lastModelUsed: { modelId: string; label: string } | null;
   showCreditCardAlert: boolean;
   setShowCreditCardAlert: Dispatch<SetStateAction<boolean>>;
 };
@@ -73,11 +72,10 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
 
   const chatId = chatIdFromUrl ?? newChatIdRef.current;
 
-  const [currentModelId, setCurrentModelId] = useState(DEFAULT_CHAT_MODEL);
-  const currentModelIdRef = useRef(currentModelId);
-  useEffect(() => {
-    currentModelIdRef.current = currentModelId;
-  }, [currentModelId]);
+  const [lastModelUsed, setLastModelUsed] = useState<{
+    modelId: string;
+    label: string;
+  } | null>(null);
 
   const [input, setInput] = useState("");
   const [showCreditCardAlert, setShowCreditCardAlert] = useState(false);
@@ -144,7 +142,6 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
             ...(isToolApprovalContinuation
               ? { messages: request.messages }
               : { message: lastMessage }),
-            selectedChatModel: currentModelIdRef.current,
             selectedVisibilityType: visibility,
             ...request.body,
           },
@@ -153,6 +150,19 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
     }),
     onData: (dataPart) => {
       setDataStream((ds) => (ds ? [...ds, dataPart] : []));
+      if (
+        dataPart &&
+        typeof dataPart === "object" &&
+        "type" in dataPart &&
+        (dataPart as { type?: string }).type === "data-model-used"
+      ) {
+        const data = (
+          dataPart as { data?: { modelId?: string; label?: string } }
+        ).data;
+        if (data?.modelId && data?.label) {
+          setLastModelUsed({ modelId: data.modelId, label: data.label });
+        }
+      }
     },
     onFinish: () => {
       mutate(unstable_serialize(getChatHistoryPaginationKey));
@@ -196,18 +206,6 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [chatId, isNewChat, setMessages]);
-
-  useEffect(() => {
-    if (chatData && !isNewChat) {
-      const cookieModel = document.cookie
-        .split("; ")
-        .find((row) => row.startsWith("chat-model="))
-        ?.split("=")[1];
-      if (cookieModel) {
-        setCurrentModelId(decodeURIComponent(cookieModel));
-      }
-    }
-  }, [chatData, isNewChat]);
 
   const hasAppendedQueryRef = useRef(false);
   useEffect(() => {
@@ -260,8 +258,7 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
       isReadonly,
       isLoading: !isNewChat && isLoading,
       votes,
-      currentModelId,
-      setCurrentModelId,
+      lastModelUsed,
       showCreditCardAlert,
       setShowCreditCardAlert,
     }),
@@ -280,7 +277,7 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
       isNewChat,
       isLoading,
       votes,
-      currentModelId,
+      lastModelUsed,
       showCreditCardAlert,
     ]
   );

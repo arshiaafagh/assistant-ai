@@ -13,8 +13,8 @@ import {
   outputFormatRequiresFile,
   planCodeExecutionScript,
 } from "../code-execution/planner";
-import { getScriptRunner } from "../code-execution/script-runner";
 import { acquireSlot, checkDailyQuota } from "../code-execution/quota";
+import { getScriptRunner } from "../code-execution/script-runner";
 import type { Tool } from "../types";
 
 const TOOL_DESCRIPTION =

@@ -121,7 +121,7 @@ export const spreadsheetAnalysisTool: Tool<
           title: "Fetch uploaded spreadsheet",
           detail: `${candidateFiles.length} file(s)`,
         },
-        () => fetchInputFiles(candidateFiles)
+        () => fetchInputFiles(candidateFiles, ctx.signal)
       );
 
       const selectedModel = await ctx.step(
@@ -374,7 +374,8 @@ function isExplicitSpreadsheetFileRequest({
 }
 
 async function fetchInputFiles(
-  files: ToolInputFile[]
+  files: ToolInputFile[],
+  signal?: AbortSignal
 ): Promise<(PythonInputFile & { mediaType: string })[]> {
   const results: (PythonInputFile & { mediaType: string })[] = [];
 
@@ -387,7 +388,7 @@ async function fetchInputFiles(
     });
 
     assertAllowedUploadedFileUrl(file.url);
-    const response = await fetch(file.url);
+    const response = await fetch(file.url, signal ? { signal } : undefined);
     if (!response.ok) {
       throw new Error(
         `Could not fetch uploaded file "${file.name}" (${response.status}).`
