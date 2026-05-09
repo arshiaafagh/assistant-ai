@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ListChecksIcon,
   MessageSquareIcon,
   PanelLeftIcon,
   PenSquareIcon,
@@ -117,6 +118,23 @@ export function AppSidebar({ user }: { user: User | undefined }) {
                     <span className="font-medium">New chat</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                {user && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      asChild
+                      className="h-8 rounded-lg text-[13px] text-sidebar-foreground/70 transition-colors duration-150 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+                      tooltip="Tasks"
+                    >
+                      <Link
+                        href="/tasks"
+                        onClick={() => setOpenMobile(false)}
+                      >
+                        <ListChecksIcon className="size-4" />
+                        <span className="font-medium">Tasks</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
                 {user && (
                   <SidebarMenuItem>
                     <SidebarMenuButton

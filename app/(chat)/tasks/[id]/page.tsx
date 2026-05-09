@@ -6,8 +6,6 @@ import type { TaskPlan } from "@/lib/agents/plan-schema";
 import { getTaskById } from "@/lib/db/queries";
 import { TASKS_ENABLED } from "@/lib/feature-flags";
 
-export const dynamic = "force-dynamic";
-
 export default async function TaskDetailPage({
   params,
 }: {

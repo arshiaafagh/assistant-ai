@@ -6,8 +6,6 @@ import { listTasksByUser } from "@/lib/db/queries";
 import type { Task } from "@/lib/db/schema";
 import { TASKS_ENABLED } from "@/lib/feature-flags";
 
-export const dynamic = "force-dynamic";
-
 const STATUS_LABEL: Record<Task["status"], string> = {
   pending: "Pending",
   planning: "Planning",
