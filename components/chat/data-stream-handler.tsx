@@ -7,12 +7,14 @@ import { initialArtifactData, useArtifact } from "@/hooks/use-artifact";
 import { artifactDefinitions } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
 import { getChatHistoryPaginationKey } from "./sidebar-history";
+import { useTaskRunsContext } from "./task-runs-provider";
 import { useToolRuns } from "./tool-runs-provider";
 
 export function DataStreamHandler() {
   const { dataStream, setDataStream } = useDataStream();
   const { mutate } = useSWRConfig();
   const { ingest: ingestToolEvent } = useToolRuns();
+  const { init: initTaskRun } = useTaskRunsContext();
 
   const { artifact, setArtifact, setMetadata } = useArtifact();
 
@@ -35,6 +37,21 @@ export function DataStreamHandler() {
         if (runId) {
           ingestToolEvent(delta.data, runId);
         }
+        continue;
+      }
+
+      if (delta.type === "data-task-started") {
+        const data = delta.data as {
+          taskId: string;
+          channelId: string;
+          summary: string;
+        };
+        initTaskRun({
+          taskId: data.taskId,
+          goal: data.summary,
+          status: "pending",
+          plan: null,
+        });
         continue;
       }
       const artifactDefinition = artifactDefinitions.find(
@@ -103,6 +120,7 @@ export function DataStreamHandler() {
     setDataStream,
     mutate,
     ingestToolEvent,
+    initTaskRun,
   ]);
 
   return null;

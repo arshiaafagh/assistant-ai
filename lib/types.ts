@@ -44,6 +44,12 @@ export type CustomUIDataTypes = {
   "tool-progress": ToolProgressPayload;
   /** Server-chosen model for the current turn — drives the read-only badge. */
   "model-used": { modelId: string; label: string };
+  /**
+   * Emitted by the chat route (Phase 7) when the orchestrator queues a
+   * durable task. The data-stream-handler registers the taskId with the
+   * TaskRunsProvider so any visible <TaskRun> can hydrate immediately.
+   */
+  "task-started": { taskId: string; channelId: string; summary: string };
 };
 
 export type ChatMessage = UIMessage<

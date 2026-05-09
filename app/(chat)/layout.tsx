@@ -5,6 +5,7 @@ import { Toaster } from "sonner";
 import { AppSidebar } from "@/components/chat/app-sidebar";
 import { DataStreamProvider } from "@/components/chat/data-stream-provider";
 import { ChatShell } from "@/components/chat/shell";
+import { TaskRunsProvider } from "@/components/chat/task-runs-provider";
 import { ToolRunsProvider } from "@/components/chat/tool-runs-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ActiveChatProvider } from "@/hooks/use-active-chat";
@@ -19,9 +20,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       />
       <DataStreamProvider>
         <ToolRunsProvider>
-          <Suspense fallback={<div className="flex h-dvh bg-sidebar" />}>
-            <SidebarShell>{children}</SidebarShell>
-          </Suspense>
+          <TaskRunsProvider>
+            <Suspense fallback={<div className="flex h-dvh bg-sidebar" />}>
+              <SidebarShell>{children}</SidebarShell>
+            </Suspense>
+          </TaskRunsProvider>
         </ToolRunsProvider>
       </DataStreamProvider>
     </>
