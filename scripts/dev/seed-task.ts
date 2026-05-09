@@ -35,19 +35,17 @@ async function main() {
   const client = postgres(process.env.POSTGRES_URL);
   const db = drizzle(client);
 
-  // Find or create a user.
+  // Always target the canonical dev test user (test@test.com).
+  // Run `pnpm tsx scripts/dev/create-test-user.ts` if it doesn't exist yet.
+  const DEV_EMAIL = "test@test.com";
   const users = await db.execute<{ id: string }>(
-    sql`SELECT id FROM "User" LIMIT 1`
+    sql`SELECT id FROM "User" WHERE email = ${DEV_EMAIL} LIMIT 1`
   );
   let userId = users[0]?.id;
   if (!userId) {
-    const inserted = await db.execute<{ id: string }>(
-      sql`INSERT INTO "User" (email, password) VALUES ('seed-task-dev@example.com', NULL) RETURNING id`
+    throw new Error(
+      `Dev test user not found. Run: pnpm tsx scripts/dev/create-test-user.ts`
     );
-    userId = inserted[0]?.id;
-    if (!userId) {
-      throw new Error("failed to create dev user");
-    }
   }
 
   const channelId = `dev-${Date.now()}`;

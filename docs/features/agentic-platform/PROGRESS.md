@@ -26,7 +26,7 @@ See PLAN.md §0.5 for full setup.
 
 ### Provider accounts
 - [x] Inngest Cloud account created (prod only); `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` captured
-- [x] Upstash Redis provisioned via Vercel Marketplace; `KV_REST_API_URL`, `KV_REST_API_TOKEN`, `KV_URL` set in Vercel env
+- [x] Upstash Redis provisioned via Vercel Marketplace; `REDIS_URL` set in Vercel env
 - [x] AI Gateway access verified; meta-router can call `mistral/mistral-small-latest`
 
 ### Local dev
@@ -103,7 +103,7 @@ See PLAN.md §0.5 for full setup.
 **Notes:**
 - TypeScript compiles clean (`npx tsc --noEmit` → no errors)
 - Added `pnpm test:unit` script (vitest) + `vitest.config.ts`
-- redis v5 API used for `XADD`/`XREAD BLOCK` via `KV_URL`; redis v4's `MAXLEN` option renamed to `TRIM.strategy`
+- redis v5 API used for `XADD`/`XREAD BLOCK` via `REDIS_URL`; redis v4's `MAXLEN` option renamed to `TRIM.strategy`
 
 ---
 
@@ -465,9 +465,7 @@ P4 ships everything except the chat-route emission and the inline-in-chat render
 | `ALLOW_OPUS` | No | `""` (disabled) | Include Opus in model routing |
 | `INNGEST_EVENT_KEY` | Yes (if tasks enabled) | — | Inngest event ingestion key (prod) |
 | `INNGEST_SIGNING_KEY` | Yes (if tasks enabled) | — | Inngest webhook auth (prod) |
-| `KV_REST_API_URL` | Yes (if tasks enabled) | — | Upstash REST endpoint (auto-set by Marketplace) |
-| `KV_REST_API_TOKEN` | Yes (if tasks enabled) | — | Upstash REST token (auto-set by Marketplace) |
-| `KV_URL` | Yes (if tasks enabled) | — | Upstash `rediss://` URL for `XADD`/`XREAD BLOCK` |
+| `REDIS_URL` | Yes (if tasks enabled) | — | Upstash `rediss://` URL for rate limits, resumable chat streams, and task `XADD`/`XREAD BLOCK` |
 | `TASK_DEFAULT_MAX_COST_MICROS` | No | `50000` ($0.05) | Per-task cost cap default |
 | `USER_DEFAULT_DAILY_CAP_MICROS` | No | `5000000` ($5.00) | Per-user daily cost cap default |
 | `PROCEDURE_INJECT_MAX_CHARS` | No | `8000` | Org-procedures injection cap (used by sibling feature) |

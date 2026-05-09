@@ -1,35 +1,23 @@
 import "server-only";
 
 import { createClient } from "redis";
+import { getRedisUrl } from "@/lib/redis/config";
 import { CODE_EXECUTION_LIMITS } from "./config";
 
 let client: ReturnType<typeof createClient> | null = null;
 let clientInitFailed = false;
 
-function isValidRedisUrl(value: string | undefined): value is string {
-  if (!value) {
-    return false;
-  }
-  try {
-    const parsed = new URL(value);
-    // redis package only accepts redis:, rediss:, redis-socket:, redis-sentinel:.
-    // Anything else (e.g. a placeholder like "****") is treated as unconfigured.
-    return /^(rediss?|redis-(socket|sentinel)):$/.test(parsed.protocol);
-  } catch {
-    return false;
-  }
-}
-
 function getClient() {
   if (client || clientInitFailed) {
     return client;
   }
-  if (!isValidRedisUrl(process.env.REDIS_URL)) {
+  const redisUrl = getRedisUrl();
+  if (!redisUrl) {
     clientInitFailed = true;
     return null;
   }
   try {
-    client = createClient({ url: process.env.REDIS_URL });
+    client = createClient({ url: redisUrl });
     client.on("error", () => undefined);
     client.connect().catch(() => {
       client = null;

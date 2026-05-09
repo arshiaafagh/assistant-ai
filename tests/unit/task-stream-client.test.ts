@@ -8,20 +8,20 @@ type Listener = (e: unknown) => void;
 
 class FakeEventSource implements EventSourceLike {
   url: string;
-  open: Listener[] = [];
-  message: Listener[] = [];
-  error: Listener[] = [];
+  // Production code now registers listeners for both "message" AND every
+  // named SSE event kind (task-plan, task-status, ...). Use a Map so unknown
+  // event types don't crash the fake by indexing into undefined fields.
+  listeners: Map<string, Listener[]> = new Map();
   closed = false;
 
   constructor(url: string) {
     this.url = url;
   }
 
-  addEventListener(
-    type: "open" | "message" | "error",
-    listener: Listener
-  ): void {
-    this[type].push(listener);
+  addEventListener(type: string, listener: Listener): void {
+    const arr = this.listeners.get(type) ?? [];
+    arr.push(listener);
+    this.listeners.set(type, arr);
   }
 
   close(): void {
@@ -29,15 +29,22 @@ class FakeEventSource implements EventSourceLike {
   }
 
   emitOpen(): void {
-    for (const l of this.open) l({});
+    for (const l of this.listeners.get("open") ?? []) l({});
   }
 
   emitMessage(payload: { lastEventId: string; data: string }): void {
-    for (const l of this.message) l(payload);
+    for (const l of this.listeners.get("message") ?? []) l(payload);
+  }
+
+  emitNamed(
+    kind: string,
+    payload: { lastEventId: string; data: string }
+  ): void {
+    for (const l of this.listeners.get(kind) ?? []) l(payload);
   }
 
   emitError(): void {
-    for (const l of this.error) l({});
+    for (const l of this.listeners.get("error") ?? []) l({});
   }
 }
 

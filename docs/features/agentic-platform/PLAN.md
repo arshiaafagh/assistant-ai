@@ -105,11 +105,9 @@ These must be in place *before* Phase 1 work begins. Local dev can run with sand
 ### 0.5.2 Redis Streams (resumable channels)
 
 - **Decision:** Upstash Redis via the Vercel Marketplace. Vercel KV is no longer offered.
-- Provision: `Vercel dashboard → Integrations → Marketplace → Upstash Redis → Add to project`. Vercel auto-injects:
-  - `KV_REST_API_URL`
-  - `KV_REST_API_TOKEN`
-  - `KV_URL` (rediss://) — used for `XADD`/`XREAD BLOCK`
-- Code uses `@upstash/redis` for read/write helpers; `XREAD BLOCK` requires the `redis` (ioredis-compatible) wire protocol via `KV_URL`, not the REST API. Plan to depend on **both** clients.
+- Provision: `Vercel dashboard → Integrations → Marketplace → Upstash Redis → Add to project`. Configure:
+  - `REDIS_URL` (rediss://) — used for rate limits, resumable chat streams, and task `XADD`/`XREAD BLOCK`
+- Code uses the `redis` package and requires the Redis wire-protocol URL, not the Upstash REST API.
 - **TTL policy:** task events held in Redis for 7 days; Postgres `task_event` ledger is the durable backup beyond that window. Set Redis stream `MAXLEN ~ 10000` per task on `XADD` to bound memory.
 - **Local dev:** Upstash has a free tier; create a separate dev DB rather than running Redis locally (matches prod wire format).
 
@@ -143,10 +141,8 @@ ALLOW_OPUS=0
 INNGEST_EVENT_KEY=
 INNGEST_SIGNING_KEY=
 
-# Upstash Redis (auto-set by Vercel Marketplace integration)
-KV_REST_API_URL=
-KV_REST_API_TOKEN=
-KV_URL=
+# Upstash Redis
+REDIS_URL=
 
 # Cost caps (optional; defaults shown)
 # TASK_DEFAULT_MAX_COST_MICROS=50000

@@ -48,6 +48,17 @@ export const runTask = inngest.createFunction(
     concurrency: { limit: 5, key: "event.data.userId" },
     retries: 2,
     triggers: [{ event: "task.created" }],
+    // Cancel mid-flight when the user clicks Cancel in the UI.
+    // POST /api/tasks/[id]/cancel sends {name: "task.cancel", data:{taskId}}.
+    // Without this, sending task.cancel does nothing — Inngest only knows to
+    // abort if cancelOn is wired here. The CEL expression matches the cancel
+    // event's taskId against the originating task.created event's taskId.
+    cancelOn: [
+      {
+        event: "task.cancel",
+        if: "async.data.taskId == event.data.taskId",
+      },
+    ],
   },
   async ({ event, step }) => {
     if (!TASKS_ENABLED) {
@@ -116,20 +127,25 @@ export const runTask = inngest.createFunction(
       const generations = toGenerations(plan);
       for (const generation of generations) {
         await Promise.all(
-          generation.map((node) =>
-            step.run(`node-${node.id}`, () =>
-              executeNode({
-                taskId,
-                userId: task.userId,
-                node,
-                plan,
-                upstreamOutputs,
-                recentFiles,
-                session,
-                step,
-              })
-            )
-          )
+          generation.map((node) => {
+            const args: ExecuteNodeArgs = {
+              taskId,
+              userId: task.userId,
+              node,
+              plan,
+              upstreamOutputs,
+              recentFiles,
+              session,
+              step,
+            };
+            // Approval-gate nodes MUST NOT be wrapped in step.run — they call
+            // step.waitForEvent internally, and nesting step tools inside
+            // step.run prevents Inngest from completing the outer step.
+            if (node.kind === "approval-gate") {
+              return executeNode(args);
+            }
+            return step.run(`node-${node.id}`, () => executeNode(args));
+          })
         );
       }
     } catch (error) {
@@ -181,27 +197,25 @@ async function executeNode(args: ExecuteNodeArgs): Promise<void> {
     return;
   }
 
-  // Create / mark running.
-  await createTaskStep({
-    taskId,
-    nodeId: node.id,
-    kind: node.kind,
-    toolId: node.kind === "tool" ? node.toolId : undefined,
-  });
-  await markTaskStepRunning(taskId, node.id);
-  await publishTaskEvent(taskId, {
-    kind: "task-step-started",
-    payload: { nodeId: node.id, kind: node.kind, title: node.title },
-  });
-
-  // Cancel check (non-blocking).
-  const cancelled = await step.waitForEvent("cancel-check", {
-    event: "task.cancel",
-    timeout: "1ms",
-    if: `event.data.taskId == "${taskId}"`,
-  });
-  if (cancelled) {
-    throw new TaskCancelledError(taskId);
+  // Approval-gate executeNode runs OUTSIDE of step.run (because waitForEvent
+  // can't nest under step.run). That means the body re-executes verbatim on
+  // every Inngest invocation. Without this guard, every replay would create a
+  // duplicate task-step-started ledger row and bump attemptCount. Skip the
+  // init side effects if we've already published them on a previous attempt.
+  const alreadyStarted = existing?.status === "running";
+  if (!alreadyStarted) {
+    // Create / mark running.
+    await createTaskStep({
+      taskId,
+      nodeId: node.id,
+      kind: node.kind,
+      toolId: node.kind === "tool" ? node.toolId : undefined,
+    });
+    await markTaskStepRunning(taskId, node.id);
+    await publishTaskEvent(taskId, {
+      kind: "task-step-started",
+      payload: { nodeId: node.id, kind: node.kind, title: node.title },
+    });
   }
 
   // Per-node abort signal — derived; future work plumbs cost-cap and
@@ -325,28 +339,38 @@ async function runApprovalGate(
   taskId: string,
   step: ExecuteNodeArgs["step"]
 ): Promise<unknown> {
-  await updateTaskStatus({
-    id: taskId,
-    status: "awaiting_approval",
-  });
-  await publishTaskEvent(taskId, {
-    kind: "task-status",
-    payload: {
+  // Wrap the awaiting_approval announcement in step.run so it only fires once
+  // even though the surrounding executeNode body re-runs on every Inngest
+  // replay. step.waitForEvent below is the durable checkpoint that gates the
+  // resume; everything before it must be memoized to stay idempotent.
+  await step.run(`gate-init-${node.id}`, async () => {
+    await updateTaskStatus({
+      id: taskId,
       status: "awaiting_approval",
-      gate: {
-        nodeId: node.id,
-        guardsNodeId: node.guardsNodeId,
-        rationale: node.rationale,
-        summary: node.summary,
-        tier: node.tier,
+    });
+    await publishTaskEvent(taskId, {
+      kind: "task-status",
+      payload: {
+        status: "awaiting_approval",
+        gate: {
+          nodeId: node.id,
+          guardsNodeId: node.guardsNodeId,
+          rationale: node.rationale,
+          summary: node.summary,
+          tier: node.tier,
+        },
       },
-    },
+    });
   });
 
+  // Inngest `if` is a CEL expression; single-quoted string literals match the
+  // CEL spec most reliably across Inngest server versions. Embedding double
+  // quotes here previously worked in dev but failed on some setups — switch
+  // to single quotes to be safe.
   const decision = await step.waitForEvent(`approval-${node.id}`, {
     event: "task.resume",
     timeout: "30d",
-    if: `event.data.taskId == "${taskId}"`,
+    if: `event.data.taskId == '${taskId}'`,
   });
 
   if (!decision) {
@@ -356,10 +380,15 @@ async function runApprovalGate(
     throw new ApprovalDeniedError({ taskId, nodeId: node.id });
   }
 
-  await updateTaskStatus({ id: taskId, status: "running" });
-  await publishTaskEvent(taskId, {
-    kind: "task-status",
-    payload: { status: "running" },
+  // Same memoization trick: this fires after waitForEvent returns, but the
+  // outer executeNode body is not wrapped in step.run, so we must guard the
+  // status flip too.
+  await step.run(`gate-resume-${node.id}`, async () => {
+    await updateTaskStatus({ id: taskId, status: "running" });
+    await publishTaskEvent(taskId, {
+      kind: "task-status",
+      payload: { status: "running" },
+    });
   });
   return { approved: true };
 }

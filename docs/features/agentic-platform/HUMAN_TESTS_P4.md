@@ -16,7 +16,7 @@ cd .claude/worktrees/magical-khayyam-6b2d5d
 #   TASKS_ENABLED=1
 #   INNGEST_EVENT_KEY=dev
 #   INNGEST_SIGNING_KEY=dev
-#   KV_URL=                     (optional — falls back to DB polling)
+#   REDIS_URL=                  (Upstash rediss:// URL; task streaming falls back to DB polling if absent)
 
 # Two terminals:
 # 1) Inngest dev server

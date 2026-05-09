@@ -3,6 +3,7 @@ import "server-only";
 import { createClient } from "redis";
 import { appendTaskEvent, getTaskEventsSince } from "@/lib/db/queries";
 import type { TaskEvent } from "@/lib/db/schema";
+import { getRedisUrl } from "@/lib/redis/config";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -30,8 +31,9 @@ const XREAD_BLOCK_MS = 5000;
 let redisClient: ReturnType<typeof createClient> | null = null;
 
 function getRedisClient() {
-  if (!redisClient && process.env.KV_URL) {
-    redisClient = createClient({ url: process.env.KV_URL });
+  const redisUrl = getRedisUrl();
+  if (!redisClient && redisUrl) {
+    redisClient = createClient({ url: redisUrl });
     redisClient.on("error", () => undefined);
     redisClient.connect().catch(() => {
       redisClient = null;
@@ -97,7 +99,7 @@ export async function publishTaskEvent(
  * Read all task events with seq > sinceSeq from the durable DB backlog.
  * Used on reconnect to replay missed events.
  */
-export async function readTaskEventsFromSeq(
+export function readTaskEventsFromSeq(
   taskId: string,
   sinceSeq: number
 ): Promise<TaskEvent[]> {
@@ -153,7 +155,9 @@ export async function* subscribeRedisTaskStream(
       for (const msg of stream.messages) {
         lastId = msg.id;
         const raw = msg.message.data;
-        if (!raw) continue;
+        if (!raw) {
+          continue;
+        }
 
         let evt: TaskChannelEvent;
         try {
@@ -163,7 +167,9 @@ export async function* subscribeRedisTaskStream(
         }
 
         const seq = Number(msg.message.seq ?? 0);
-        if (seq <= sinceSeq) continue;
+        if (seq <= sinceSeq) {
+          continue;
+        }
 
         yield {
           id: msg.id,

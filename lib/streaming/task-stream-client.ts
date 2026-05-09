@@ -26,12 +26,21 @@ export interface StreamState {
 }
 
 export interface EventSourceLike {
-  addEventListener(
-    type: "message" | "error" | "open",
-    listener: (e: unknown) => void
-  ): void;
+  addEventListener(type: string, listener: (e: unknown) => void): void;
   close(): void;
 }
+
+// All known event kinds the server emits via SSE `event:` field. Browsers
+// dispatch typed SSE frames to listeners registered with the matching name,
+// NOT to the default "message" listener — so we must register each kind.
+const TASK_EVENT_KINDS = [
+  "task-plan",
+  "task-status",
+  "task-step-started",
+  "task-step-completed",
+  "task-completed",
+  "task-failed",
+] as const;
 
 export type EventSourceFactory = (url: string) => EventSourceLike;
 
@@ -143,6 +152,11 @@ export class TaskStreamClient {
     this.attempts++;
     this.es.addEventListener("open", () => this.handleOpen());
     this.es.addEventListener("message", (e) => this.handleMessage(e));
+    // Server tags each frame with `event: <kind>`; browser EventSource
+    // routes those to named-event listeners, bypassing "message".
+    for (const kind of TASK_EVENT_KINDS) {
+      this.es.addEventListener(kind, (e) => this.handleMessage(e));
+    }
     this.es.addEventListener("error", () => this.handleError());
   }
 

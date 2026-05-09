@@ -36,6 +36,7 @@ import {
 import type { DBMessage } from "@/lib/db/schema";
 import { ChatbotError } from "@/lib/errors";
 import { checkIpRateLimit } from "@/lib/ratelimit";
+import { getRedisUrl } from "@/lib/redis/config";
 import { buildRegistryTools, toolIds } from "@/lib/tools/registry";
 import type { ToolInputFile } from "@/lib/tools/types";
 import type { ChatMessage } from "@/lib/types";
@@ -423,7 +424,7 @@ export async function POST(request: Request) {
     return createUIMessageStreamResponse({
       stream,
       async consumeSseStream({ stream: sseStream }) {
-        if (!process.env.REDIS_URL) {
+        if (!getRedisUrl()) {
           return;
         }
         try {
