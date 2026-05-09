@@ -129,8 +129,12 @@ describe("GET /api/tasks/[id]/stream", () => {
     const idx2 = body.indexOf("id: 2");
     expect(idx1).toBeGreaterThanOrEqual(0);
     expect(idx2).toBeGreaterThan(idx1);
-    expect(body).toContain('"status":"running"');
-    expect(body).toContain('"result":"done"');
+    // Wire format: data is `{kind, payload}` so the client knows the event
+    // kind without parsing the SSE event-line in the generic listener.
+    expect(body).toContain('"kind":"task-status"');
+    expect(body).toContain('"payload":{"status":"running"}');
+    expect(body).toContain('"kind":"task-completed"');
+    expect(body).toContain('"payload":{"result":"done"}');
   });
 
   it("forwards ?sinceSeq=N to getTaskEventsSince", async () => {

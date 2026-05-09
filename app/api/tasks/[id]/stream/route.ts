@@ -85,7 +85,11 @@ export async function GET(
           if (aborted) break;
           controller.enqueue(
             encoder.encode(
-              formatSSE({ id: evt.seq, event: evt.kind, data: evt.payload })
+              formatSSE({
+                id: evt.seq,
+                event: evt.kind,
+                data: { kind: evt.kind, payload: evt.payload },
+              })
             )
           );
           if (evt.seq > latestSeq) latestSeq = evt.seq;
@@ -97,7 +101,11 @@ export async function GET(
             if (aborted) break;
             controller.enqueue(
               encoder.encode(
-                formatSSE({ id: evt.seq, event: evt.kind, data: evt.payload })
+                formatSSE({
+                id: evt.seq,
+                event: evt.kind,
+                data: { kind: evt.kind, payload: evt.payload },
+              })
               )
             );
           }
