@@ -297,27 +297,80 @@ See PLAN.md §0.5 for full setup.
 ---
 
 ## Phase 4 — Resumable streaming + task UI
-**Owner:** _unassigned_ | **Status:** Not started | **Depends on:** P1 done | **Parallel with:** P2, P3, P5
+**Owner:** claude | **Status:** ✅ Complete (pending user E2E — see [HUMAN_TESTS_P4.md](HUMAN_TESTS_P4.md)) | **Depends on:** P1 done | **Design:** [PHASE_4_DESIGN.md](PHASE_4_DESIGN.md), [PHASE_4_PLAN.md](PHASE_4_PLAN.md)
 
 ### Server stream endpoint
-- [ ] `app/api/tasks/[id]/stream/route.ts` — `dynamic="force-dynamic"`, `maxDuration=300`, ownership check, reads `?sinceSeq=N`, yields backlog from `getTaskEventsSince` then live-tails Redis via `subscribeRedisTaskStream`
+- [x] `app/api/tasks/[id]/stream/route.ts` — `maxDuration=300`, TASKS_ENABLED + auth + ownership checks, reads `Last-Event-ID` header (or `?sinceSeq=N` query param fallback), yields backlog from `getTaskEventsSince` then live-tails via `subscribeRedisTaskStream`. Closes early when backlog ends in a terminal event (`task-completed`/`task-failed`) so finished tasks don't hold the connection open. Heartbeat every 15s.
+
+### Wire format helper
+- [x] `lib/streaming/task-event-format.ts` — `formatSSE`, `formatHeartbeat`, `parseSSEData`. SSE envelope: `data: {kind, payload}` so the client-side state machine doesn't have to infer kind from the `event:` line.
+
+### EventSource state machine (framework-agnostic)
+- [x] `lib/streaming/task-stream-client.ts` — `TaskStreamClient` class with capped exponential backoff (250ms → 4s, max 5 attempts), reconnect URL appends `?sinceSeq=<lastSeq>` for missed-frame replay, dev-only `window.__TASK_STREAM_DEBUG[taskId] = client` debug hook for tests, factory injection so vitest can drive it without a browser
 
 ### New UI type
-- [ ] Add `data-task-started: { taskId, channelId, summary }` to `CustomUIDataTypes` in `lib/types.ts`
-- [ ] `components/chat/data-stream-handler.tsx` — mount `<TaskRun taskId={...} />` when `data-task-started` received
+- [x] Added `task-started: { taskId, channelId, summary }` to `CustomUIDataTypes` in `lib/types.ts`
+- [x] `components/chat/data-stream-handler.tsx` — on `data-task-started`, registers the task with `TaskRunsProvider.init(...)`. Inline `<TaskRun mode="inline">` rendering inside chat thread is **deferred to P7** (P7 modifies `message.tsx` to mount it; the registration plumbing is ready)
 
 ### Frontend components
-- [ ] `hooks/use-task-run.ts` — EventSource wrapper + reconnect with `sinceSeq` (Last-Event-Id semantics)
-- [ ] `components/chat/task-run.tsx` — subscribes to stream, renders plan DAG, step status, live logs, artifacts; reuses reducer pattern from `components/chat/tool-runs-provider.tsx` extended for `task-status`, `task-plan`, `task-step-*` events
-- [ ] Approval UX in `<TaskRun>`: when `status === "awaiting_approval"`, render gate summary + Approve/Deny buttons → POST to `/api/tasks/[id]/approve`
+- [x] `lib/agents/task-runs-reducer.ts` — pure, idempotent-on-seq reducer (no React, no IO) so vitest can drive it in node env; handles every `TaskChannelEvent` kind plus null-safe payloads
+- [x] `components/chat/task-runs-provider.tsx` — React context wrapping the reducer; state shape `Map<taskId, TaskRunState>`; mounted in `app/(chat)/layout.tsx`
+- [x] `hooks/use-task-run.ts` — composes provider + stream client; exposes `{ state, isConnected, lastError, retry, approve, deny, cancel }`
+- [x] `components/chat/task-run.tsx` — `mode: "inline" | "page"` component. Header (status pill + cost + tokens + duration + connection dot), approval card (when `awaiting_approval`), DAG (generation-grouped step list with status pills, sibling steps render horizontally on desktop and stack on mobile), final result block, failure block, Cancel + Reconnect buttons
 
 ### New pages
-- [ ] `app/(chat)/tasks/page.tsx` — list user tasks (`listTasksByUser`)
-- [ ] `app/(chat)/tasks/[id]/page.tsx` — task detail with `<TaskRun>`
+- [x] `app/(chat)/tasks/page.tsx` — list user tasks via `listTasksByUser`; relative time, cost, tokens, link to detail; empty state; TASKS_ENABLED-disabled banner
+- [x] `app/(chat)/tasks/[id]/page.tsx` — server-fetches the task via `getTaskById`, renders `<TaskRun mode="page" initial={...} />`. Uses Next's `notFound()` for both missing tasks and tasks owned by someone else (no existence leak)
 
-### Verification
-- [ ] Manual: open `/tasks/[id]`, kill orchestrator mid-flight, restart Inngest dev, stream resumes from last seq, no duplicates
-- [ ] Playwright: queued task → `data-task-started` → panel mounts, backlog + live events arrive in order
+### Sidebar nav
+- [x] `components/chat/app-sidebar.tsx` — `Tasks` link with `ListChecksIcon`. Always rendered for authenticated users; the `/tasks` page itself handles the `TASKS_ENABLED=false` banner
+
+### Test infrastructure
+- [x] `app/api/test/seed-task/route.ts` — production-gated test-only endpoint. POST `{goal, status?, plan?, events?}` creates a task + optional `task_event` rows owned by the current authenticated user. Returns 404 in production. Used by Playwright fixtures.
+
+### Verification (mine — automated)
+- [x] Vitest: SSE format round-trip + escaping (`tests/unit/task-event-format.test.ts`, 7 tests)
+- [x] Vitest: reducer transitions for every event kind; idempotence on duplicate seq; out-of-order drops; terminal-status mapping (`cancelled`/`denied` → cancelled, others → failed) (`tests/unit/task-runs-reducer.test.ts`, 15 tests)
+- [x] Vitest: stream route auth (401/403/404/503), backlog flush, header-vs-query precedence, latest-seq passthrough to live-tail (`tests/unit/stream-route.test.ts`, 8 tests)
+- [x] Vitest: TaskStreamClient open/message/error/reconnect/maxAttempts/retry()/initialSeq (`tests/unit/task-stream-client.test.ts`, 7 tests)
+- [x] `npx tsc --noEmit` clean
+- [x] `pnpm test:unit` — 158/158 passing (was 121 from P3; +37 new)
+- [x] `pnpm build` clean — `/tasks`, `/tasks/[id]`, `/api/tasks/[id]/stream`, `/api/test/seed-task` registered
+- [x] Playwright spot-check: `tests/e2e/tasks-ui.test.ts` empty-state spec passes in 2.1s. Full suite (5 specs) NOT run end-to-end before handoff — see HUMAN_TESTS_P4.md "Optional: run my Playwright suite" for the command
+
+### Verification (user — manual; see HUMAN_TESTS_P4.md)
+- [ ] A. Empty state on `/tasks`
+- [ ] B. Real chat-flow ack (deferred to P7 — chat route doesn't emit `data-task-started` yet)
+- [ ] C. Live task progress on `/tasks/[id]` (real-LLM seed task)
+- [ ] D. Approval gate UX — approve path
+- [ ] E. Approval gate UX — deny path
+- [ ] F. Cancel mid-flight
+- [ ] G. Resumability — close browser, reopen
+- [ ] H. Reconnect after stream drop (Network → Offline → Online in DevTools)
+- [ ] I. Inngest restart — UI doesn't double-render replayed steps
+- [ ] J. Two tabs on the same task
+- [ ] K. Mobile / responsive sanity
+- [ ] L. `/tasks/[id]` for a missing task → notFound
+- [ ] M. `/tasks/[id]` for someone else's task → notFound (no existence leak)
+
+### Notes / handoff to P7
+
+P4 ships everything except the chat-route emission and the inline-in-chat rendering. P7 picks these up:
+
+1. **Emit `data-task-started` from `app/(chat)/api/chat/route.ts`** when `maybeOrchestrate` returns `kind: "queue"`. The part type and the data-stream-handler branch are already in place — P7 just needs to write `dataStream.write({ type: "data-task-started", data: { taskId, channelId, summary } })`.
+2. **Render `<TaskRun mode="inline" taskId={...} />` inline in chat messages.** P4's component, hook, and provider are all production-ready. P7 modifies `components/chat/message.tsx` (or wherever assistant message bodies render) to mount it for messages whose `data-task-started` part has registered with the provider. A natural pattern: when an assistant turn contains a `data-task-started` part, render the inline `<TaskRun>` directly below the ack text.
+3. **HUMAN_TESTS_P4 test B** (real chat-flow ack) currently lives in HUMAN_TESTS_P4.md as deferred. Once P7 lands, it moves to HUMAN_TESTS_P7.md and is exercised end-to-end ("research X" → ack streams → task panel appears in chat thread → DAG renders).
+4. **`task-started` part name vs. `data-task-started`:** AI SDK's `CustomUIDataTypes` keys are bare names (e.g. `"task-started"`); the corresponding stream-part `type` value at runtime is prefixed with `data-` (i.e. `"data-task-started"`). P4 follows that convention. P7 must emit the `data-`-prefixed type.
+5. The `data-stream-handler` ignores `data-task-started` parts when no provider is mounted (it would already throw via the context check, but practice is to mount the provider in the chat layout — already done in P4).
+
+### Notes — design decisions worth surfacing
+
+- **Custom SSE response, not `createResumableStreamContext`** — the existing helper is shaped for AI SDK message parts; our envelope is `{kind, payload}` matching `task_event` rows. Direct `ReadableStream` keeps the code small and the wire format inspectable.
+- **DAG rendering = list grouped by generation, not a graph viz** — `toGenerations(plan)` already gives topological ranks; vertical generations × horizontal siblings is readable and adds zero dependencies.
+- **One global `task-runs-provider`, keyed by taskId** — survives component remounts (so a chat-inline `<TaskRun>` and a `/tasks/[id]` tab share state). Reducer is pure for vitest in node env.
+- **Sidebar Tasks link is unconditional, page handles disabled state** — avoids env-shim plumbing; the page renders an "enable TASKS_ENABLED=1" banner when the feature is off.
+- **`notFound()` for both missing-task and wrong-owner** — prevents leaking task existence across users.
+- **Reducer error mapping**: `task-failed` events with `reason: "cancelled"` or `"denied"` map the UI to `cancelled` status, not `failed`. Matches `runTask`'s lifecycle (denial cancels the task; only true cost-cap / node-failure surfaces as `failed`).
 
 ---
 
