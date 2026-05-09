@@ -9,31 +9,32 @@ import type { TaskEvent } from "@/lib/db/schema";
 
 const sampleGoal = "Find 3 arXiv papers and summarize.";
 
-const samplePlan: TaskPlan = {
-  version: 1,
+const samplePlan = {
+  version: 1 as const,
   nodes: [
     {
       id: "n1",
-      kind: "tool",
+      kind: "tool" as const,
       title: "Search arXiv",
       dependsOn: [],
       toolId: "research",
       toolInput: { q: "state space LLMs" },
-      onFailure: "fail-task",
+      onFailure: "fail-task" as const,
     },
     {
       id: "n2",
-      kind: "synthesize",
+      kind: "synthesize" as const,
       title: "Synthesize summary",
       dependsOn: ["n1"],
-      role: "synthesizer",
+      role: "synthesizer" as const,
       instructions: "Combine into one paragraph.",
       inputRefs: ["n1"],
       maxToolCalls: 1,
     },
   ],
   terminalNodeId: "n2",
-} as TaskPlan;
+  metadata: {},
+} as unknown as TaskPlan;
 
 function makeEvent(seq: number, kind: string, payload: unknown): TaskEvent {
   return {
