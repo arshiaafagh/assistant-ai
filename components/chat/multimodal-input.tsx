@@ -18,7 +18,6 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { useLocalStorage, useWindowSize } from "usehooks-ts";
-import { useActiveChat } from "@/hooks/use-active-chat";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
@@ -331,13 +330,20 @@ function PureMultimodalInput({
     return () => textarea.removeEventListener("paste", handlePaste);
   }, [handlePaste]);
 
+  const isEmptyState =
+    !editingMessage &&
+    !isLoading &&
+    messages.length === 0 &&
+    attachments.length === 0 &&
+    uploadQueue.length === 0;
+
   return (
-    <div className={cn("relative flex w-full flex-col gap-4", className)}>
+    <div className={cn("relative flex w-full flex-col gap-3", className)}>
       {editingMessage && onCancelEdit && (
         <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
           <span>Editing message</span>
           <button
-            className="rounded px-1.5 py-0.5 text-muted-foreground/50 transition-colors hover:bg-muted hover:text-foreground"
+            className="rounded-sm px-1.5 py-0.5 text-muted-foreground/55 transition-colors hover:bg-muted hover:text-foreground"
             onMouseDown={(e) => {
               e.preventDefault();
               onCancelEdit();
@@ -348,18 +354,6 @@ function PureMultimodalInput({
           </button>
         </div>
       )}
-
-      {!editingMessage &&
-        !isLoading &&
-        messages.length === 0 &&
-        attachments.length === 0 &&
-        uploadQueue.length === 0 && (
-          <SuggestedActions
-            chatId={chatId}
-            selectedVisibilityType={selectedVisibilityType}
-            sendMessage={sendMessage}
-          />
-        )}
 
       <input
         className="pointer-events-none fixed -top-4 -left-4 size-0.5 opacity-0"
@@ -382,7 +376,12 @@ function PureMultimodalInput({
       </div>
 
       <PromptInput
-        className="[&>div]:rounded-2xl [&>div]:border [&>div]:border-border/30 [&>div]:bg-card/70 [&>div]:shadow-[var(--shadow-composer)] [&>div]:transition-shadow [&>div]:duration-300 [&>div]:focus-within:shadow-[var(--shadow-composer-focus)]"
+        className={cn(
+          "[&>div]:rounded-md [&>div]:border [&>div]:border-border [&>div]:bg-card",
+          "[&>div]:shadow-none [&>div]:ring-0 [&>div]:transition-colors [&>div]:duration-150",
+          "[&>div]:focus-within:border-foreground/85 [&>div]:focus-within:ring-0",
+          "[&>div]:has-[textarea]:rounded-md"
+        )}
         onSubmit={() => {
           if (input.startsWith("/")) {
             const query = input.slice(1).trim();
@@ -436,7 +435,7 @@ function PureMultimodalInput({
           </div>
         )}
         <PromptInputTextarea
-          className="min-h-24 text-[13px] leading-relaxed px-4 pt-3.5 pb-1.5 placeholder:text-muted-foreground/35"
+          className="min-h-[88px] resize-none border-0 bg-transparent px-4 pt-3.5 pb-1 text-[14px] leading-[1.55] text-foreground placeholder:text-muted-foreground/45 focus-visible:ring-0"
           data-testid="multimodal-input"
           onChange={handleInput}
           onKeyDown={(e) => {
@@ -473,37 +472,56 @@ function PureMultimodalInput({
             }
           }}
           placeholder={
-            editingMessage ? "Edit your message..." : "Ask anything..."
+            editingMessage
+              ? "Edit your message…"
+              : "Describe a task. OI takes it from there."
           }
           ref={textareaRef}
           value={input}
         />
-        <PromptInputFooter className="px-3 pb-3">
+        <PromptInputFooter className="px-2.5 pb-2.5">
           <PromptInputTools>
             <AttachmentsButton fileInputRef={fileInputRef} status={status} />
-            <ModelUsedBadge />
           </PromptInputTools>
 
-          {status === "submitted" ? (
-            <StopButton setMessages={setMessages} stop={stop} />
-          ) : (
-            <PromptInputSubmit
-              className={cn(
-                "h-7 w-7 rounded-xl transition-all duration-200",
-                input.trim()
-                  ? "bg-foreground text-background hover:opacity-85 active:scale-95"
-                  : "bg-muted text-muted-foreground/25 cursor-not-allowed"
-              )}
-              data-testid="send-button"
-              disabled={!input.trim() || uploadQueue.length > 0}
-              status={status}
-              variant="secondary"
-            >
-              <ArrowUpIcon className="size-4" />
-            </PromptInputSubmit>
-          )}
+          <div className="flex items-center gap-2">
+            {!editingMessage && (
+              <span
+                aria-hidden="true"
+                className="hidden text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground/45 sm:inline"
+              >
+                Enter to run
+              </span>
+            )}
+            {status === "submitted" ? (
+              <StopButton setMessages={setMessages} stop={stop} />
+            ) : (
+              <PromptInputSubmit
+                className={cn(
+                  "h-7 w-7 rounded-sm transition-colors duration-150",
+                  input.trim()
+                    ? "bg-foreground text-background hover:bg-foreground/90"
+                    : "cursor-not-allowed bg-muted text-muted-foreground/35"
+                )}
+                data-testid="send-button"
+                disabled={!input.trim() || uploadQueue.length > 0}
+                status={status}
+                variant="secondary"
+              >
+                <ArrowUpIcon className="size-4" />
+              </PromptInputSubmit>
+            )}
+          </div>
         </PromptInputFooter>
       </PromptInput>
+
+      {isEmptyState && (
+        <SuggestedActions
+          chatId={chatId}
+          selectedVisibilityType={selectedVisibilityType}
+          sendMessage={sendMessage}
+        />
+      )}
     </div>
   );
 }
@@ -548,7 +566,8 @@ function PureAttachmentsButton({
   // paperclip is always available when the input is idle.
   return (
     <Button
-      className="h-7 w-7 rounded-lg border border-border/40 p-1 text-foreground transition-colors hover:border-border hover:text-foreground"
+      aria-label="Attach file"
+      className="h-7 w-7 rounded-sm p-0 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground disabled:opacity-50"
       data-testid="attachments-button"
       disabled={status !== "ready"}
       onClick={(event) => {
@@ -564,22 +583,6 @@ function PureAttachmentsButton({
 
 const AttachmentsButton = memo(PureAttachmentsButton);
 
-function ModelUsedBadge() {
-  const { lastModelUsed } = useActiveChat();
-  if (!lastModelUsed) {
-    return null;
-  }
-  return (
-    <div
-      className="flex h-7 items-center rounded-lg px-2 text-[11px] text-muted-foreground/70"
-      data-testid="model-used-badge"
-      title={`Last response generated by ${lastModelUsed.label} (server-selected)`}
-    >
-      {lastModelUsed.label}
-    </div>
-  );
-}
-
 function PureStopButton({
   stop,
   setMessages,
@@ -589,7 +592,8 @@ function PureStopButton({
 }) {
   return (
     <Button
-      className="h-7 w-7 rounded-xl bg-foreground p-1 text-background transition-all duration-200 hover:opacity-85 active:scale-95 disabled:bg-muted disabled:text-muted-foreground/25 disabled:cursor-not-allowed"
+      aria-label="Stop"
+      className="h-7 w-7 rounded-sm bg-foreground p-0 text-background transition-colors duration-150 hover:bg-foreground/90"
       data-testid="stop-button"
       onClick={(event) => {
         event.preventDefault();

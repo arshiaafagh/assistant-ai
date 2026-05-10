@@ -1,3 +1,4 @@
+import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/app/(auth)/auth";
@@ -18,15 +19,17 @@ export default async function TaskDetailPage({
 
   if (!TASKS_ENABLED) {
     return (
-      <main className="mx-auto w-full max-w-4xl px-6 py-10">
-        <h1 className="mb-4 font-semibold text-2xl">Task</h1>
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
-          The task system is currently disabled. Set{" "}
-          <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
+      <main className="mx-auto w-full max-w-3xl px-6 py-14">
+        <h1 className="mb-2 text-[22px] font-medium tracking-[-0.015em] text-foreground">
+          Task
+        </h1>
+        <p className="text-[13px] leading-relaxed text-muted-foreground">
+          The task system is disabled. Set{" "}
+          <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-foreground">
             TASKS_ENABLED=1
           </code>{" "}
           to view tasks.
-        </div>
+        </p>
       </main>
     );
   }
@@ -34,19 +37,22 @@ export default async function TaskDetailPage({
   const { id } = await params;
   const task = await getTaskById(id);
 
-  // Use notFound for both missing and unauthorized to avoid leaking existence.
   if (!task || task.userId !== session.user.id) {
     notFound();
   }
 
   return (
     <main
-      className="mx-auto w-full max-w-4xl px-6 py-8"
+      className="mx-auto w-full max-w-5xl px-6 pb-20 pt-10"
       data-testid="task-detail-page"
     >
-      <nav className="mb-4 text-muted-foreground text-sm">
-        <Link className="hover:underline" href="/tasks">
-          ← Tasks
+      <nav className="mb-8">
+        <Link
+          className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.08em] text-muted-foreground transition-colors hover:text-foreground"
+          href="/tasks"
+        >
+          <ArrowLeftIcon className="size-3 stroke-[1.5]" />
+          Tasks
         </Link>
       </nav>
       <TaskRun
@@ -58,9 +64,7 @@ export default async function TaskDetailPage({
           costUsdMicros: task.costUsdMicros ?? 0,
           tokensInput: task.tokensInput ?? 0,
           tokensOutput: task.tokensOutput ?? 0,
-          startedAt: task.startedAt
-            ? new Date(task.startedAt).getTime()
-            : null,
+          startedAt: task.startedAt ? new Date(task.startedAt).getTime() : null,
           completedAt: task.completedAt
             ? new Date(task.completedAt).getTime()
             : null,

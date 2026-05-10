@@ -1,21 +1,12 @@
 "use client";
 
-import {
-  ListChecksIcon,
-  MessageSquareIcon,
-  PanelLeftIcon,
-  PenSquareIcon,
-  TrashIcon,
-} from "lucide-react";
+import { ListChecksIcon, PanelLeftIcon, PenSquareIcon } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
 import type { User } from "next-auth";
-import { useState } from "react";
-import { toast } from "sonner";
-import { useSWRConfig } from "swr";
-import { unstable_serialize } from "swr/infinite";
 import {
-  getChatHistoryPaginationKey,
+  getChatHistoryPaginationKey as _getChatHistoryPaginationKey,
   SidebarHistory,
 } from "@/components/chat/sidebar-history";
 import { SidebarUserNav } from "@/components/chat/sidebar-user-nav";
@@ -33,151 +24,200 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "../ui/alert-dialog";
+import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
+
+// Re-export for callers that imported pagination key from this module.
+export const getChatHistoryPaginationKey = _getChatHistoryPaginationKey;
 
 export function AppSidebar({ user }: { user: User | undefined }) {
   const router = useRouter();
-  const { setOpenMobile, toggleSidebar } = useSidebar();
-  const { mutate } = useSWRConfig();
-  const [showDeleteAllDialog, setShowDeleteAllDialog] = useState(false);
+  const pathname = usePathname();
+  const { setOpenMobile, toggleSidebar, state } = useSidebar();
+  const isCollapsed = state === "collapsed";
+  const isHomeActive = pathname === "/";
 
-  const handleDeleteAll = () => {
-    setShowDeleteAllDialog(false);
-    router.replace("/");
-    mutate(unstable_serialize(getChatHistoryPaginationKey), [], {
-      revalidate: false,
+  const navRows: Array<{
+    key: string;
+    label: string;
+    icon: React.ReactNode;
+    onSelect: () => void;
+    isActive: boolean;
+  }> = [
+    {
+      key: "new",
+      label: "New chat",
+      icon: <PenSquareIcon className="size-4" />,
+      onSelect: () => {
+        setOpenMobile(false);
+        router.push("/");
+      },
+      isActive: isHomeActive,
+    },
+  ];
+
+  if (user) {
+    navRows.push({
+      key: "tasks",
+      label: "Tasks",
+      icon: <ListChecksIcon className="size-4" />,
+      onSelect: () => {
+        setOpenMobile(false);
+        router.push("/tasks");
+      },
+      isActive: pathname?.startsWith("/tasks") === true,
     });
+  }
 
-    fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/history`, {
-      method: "DELETE",
-    });
-
-    toast.success("All chats deleted");
-  };
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "k" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        setOpenMobile(false);
+        router.push("/");
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [router, setOpenMobile]);
 
   return (
-    <>
-      <Sidebar collapsible="icon">
-        <SidebarHeader className="pb-0 pt-3">
-          <SidebarMenu>
-            <SidebarMenuItem className="flex flex-row items-center justify-between">
-              <div className="group/logo relative flex items-center justify-center">
-                <SidebarMenuButton
-                  asChild
-                  className="size-8 !px-0 items-center justify-center group-data-[collapsible=icon]:group-hover/logo:opacity-0"
-                  tooltip="Chatbot"
-                >
-                  <Link href="/" onClick={() => setOpenMobile(false)}>
-                    <MessageSquareIcon className="size-4 text-sidebar-foreground/50" />
-                  </Link>
-                </SidebarMenuButton>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <SidebarMenuButton
-                      className="pointer-events-none absolute inset-0 size-8 opacity-0 group-data-[collapsible=icon]:pointer-events-auto group-data-[collapsible=icon]:group-hover/logo:opacity-100"
-                      onClick={() => toggleSidebar()}
-                    >
-                      <PanelLeftIcon className="size-4" />
-                    </SidebarMenuButton>
-                  </TooltipTrigger>
-                  <TooltipContent className="hidden md:block" side="right">
-                    Open sidebar
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              <div className="group-data-[collapsible=icon]:hidden">
-                <SidebarTrigger className="text-sidebar-foreground/60 transition-colors duration-150 hover:text-sidebar-foreground" />
-              </div>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarHeader>
-        <SidebarContent>
-          <SidebarGroup className="pt-1">
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    className="h-8 rounded-lg border border-sidebar-border text-[13px] text-sidebar-foreground/70 transition-colors duration-150 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
-                    onClick={() => {
-                      setOpenMobile(false);
-                      router.push("/");
-                    }}
-                    tooltip="New Chat"
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="px-2 pt-3 pb-1">
+        <SidebarMenu>
+          <SidebarMenuItem className="flex flex-row items-center justify-between gap-1">
+            <div className="group/wordmark relative flex items-center justify-center">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link
+                    aria-label="OI — home"
+                    className={cn(
+                      "relative inline-flex h-8 items-center justify-center rounded-sm px-2 outline-none transition-colors",
+                      "text-foreground hover:bg-sidebar-accent",
+                      "focus-visible:ring-1 focus-visible:ring-foreground",
+                      // hide the wordmark on hover when collapsed so the toggle can take its place
+                      "group-data-[collapsible=icon]:group-hover/wordmark:opacity-0"
+                    )}
+                    href="/"
+                    onClick={() => setOpenMobile(false)}
                   >
-                    <PenSquareIcon className="size-4" />
-                    <span className="font-medium">New chat</span>
+                    <span
+                      className={cn(
+                        "font-display text-[20px] leading-none tracking-[-0.01em]",
+                        "group-data-[collapsible=icon]:text-[17px]"
+                      )}
+                    >
+                      OI
+                    </span>
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent side="right">OI — home</TooltipContent>
+              </Tooltip>
+
+              {/* Collapsed-only swap: hover the wordmark to reveal the panel toggle. */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    aria-label="Open sidebar"
+                    className={cn(
+                      "pointer-events-none absolute inset-0 inline-flex h-8 w-8 items-center justify-center rounded-sm opacity-0 transition-opacity",
+                      "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                      "group-data-[collapsible=icon]:group-hover/wordmark:pointer-events-auto",
+                      "group-data-[collapsible=icon]:group-hover/wordmark:opacity-100"
+                    )}
+                    onClick={() => toggleSidebar()}
+                    type="button"
+                  >
+                    <PanelLeftIcon className="size-4" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent className="hidden md:block" side="right">
+                  Open sidebar
+                </TooltipContent>
+              </Tooltip>
+            </div>
+
+            <div className="group-data-[collapsible=icon]:hidden">
+              <SidebarTrigger
+                aria-label="Collapse sidebar"
+                className="size-7 rounded-sm text-sidebar-foreground/60 transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+              />
+            </div>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+
+      <SidebarContent>
+        <SidebarGroup className="pt-1">
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {navRows.map((row) => (
+                <SidebarMenuItem key={row.key}>
+                  <SidebarMenuButton
+                    className={cn(
+                      "h-8 rounded-sm px-2 text-[13px] text-sidebar-foreground/70",
+                      "transition-colors duration-150",
+                      "hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                      "data-[active=true]:bg-sidebar-accent",
+                      "data-[active=true]:text-sidebar-accent-foreground",
+                      "data-[active=true]:font-medium"
+                    )}
+                    isActive={row.isActive}
+                    onClick={row.onSelect}
+                    tooltip={row.label}
+                  >
+                    {row.icon}
+                    <span className="truncate">{row.label}</span>
+                    {row.key === "new" && !isCollapsed ? (
+                      <kbd
+                        aria-hidden="true"
+                        className={cn(
+                          "ml-auto inline-flex h-5 select-none items-center gap-0.5 rounded-[4px] border border-sidebar-border px-1.5",
+                          "font-mono text-[10px] tracking-wide text-sidebar-foreground/55"
+                        )}
+                      >
+                        <span aria-hidden="true">⌘</span>K
+                      </kbd>
+                    ) : null}
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-                {user && (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      asChild
-                      className="h-8 rounded-lg text-[13px] text-sidebar-foreground/70 transition-colors duration-150 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
-                      tooltip="Tasks"
-                    >
-                      <Link
-                        href="/tasks"
-                        onClick={() => setOpenMobile(false)}
-                      >
-                        <ListChecksIcon className="size-4" />
-                        <span className="font-medium">Tasks</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                )}
-                {user && (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      className="rounded-lg text-sidebar-foreground/40 transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => setShowDeleteAllDialog(true)}
-                      tooltip="Delete All Chats"
-                    >
-                      <TrashIcon className="size-4" />
-                      <span className="text-[13px]">Delete all</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                )}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          <SidebarHistory user={user} />
-        </SidebarContent>
-        <SidebarFooter className="border-t border-sidebar-border pt-2 pb-3">
-          {user && <SidebarUserNav user={user} />}
-        </SidebarFooter>
-        <SidebarRail />
-      </Sidebar>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
-      <AlertDialog
-        onOpenChange={setShowDeleteAllDialog}
-        open={showDeleteAllDialog}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete all chats?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This action cannot be undone. This will permanently delete all
-              your chats and remove them from our servers.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteAll}>
-              Delete All
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+        <div
+          aria-hidden="true"
+          className="mx-2 my-1 h-px bg-sidebar-border group-data-[collapsible=icon]:hidden"
+        />
+
+        <SidebarHistory user={user} />
+      </SidebarContent>
+
+      <SidebarFooter className="border-t border-sidebar-border px-2 pt-2 pb-3">
+        {user ? (
+          <SidebarUserNav user={user} />
+        ) : (
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                className={cn(
+                  "h-8 rounded-sm px-2 text-[13px] text-sidebar-foreground/70",
+                  "transition-colors duration-150",
+                  "hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                )}
+                tooltip="Sign in"
+              >
+                <Link href="/login" onClick={() => setOpenMobile(false)}>
+                  <span className="truncate">Sign in</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        )}
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
   );
 }

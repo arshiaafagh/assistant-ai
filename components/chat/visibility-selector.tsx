@@ -64,15 +64,15 @@ export function VisibilitySelector({
       <DropdownMenuTrigger
         asChild
         className={cn(
-          "w-fit data-[state=open]:bg-accent data-[state=open]:text-accent-foreground",
+          "w-fit data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground",
           className
         )}
       >
         <Button
-          className="gap-1.5 rounded-lg border-border/50 text-muted-foreground shadow-none transition-colors hover:text-foreground focus-visible:ring-0 focus-visible:border-border/50 active:translate-y-0"
+          className="h-7 gap-1.5 rounded-sm border-0 bg-transparent px-2 text-[12px] font-medium text-muted-foreground/85 shadow-none transition-colors duration-150 hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-0"
           data-testid="visibility-selector"
           size="sm"
-          variant="outline"
+          variant="ghost"
         >
           {selectedVisibility?.icon}
           <span className="md:sr-only">{selectedVisibility?.label}</span>

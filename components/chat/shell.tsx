@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { Artifact } from "./artifact";
 import { ChatHeader } from "./chat-header";
 import { DataStreamHandler } from "./data-stream-handler";
+import { Greeting } from "./greeting";
 import { submitEditedMessage } from "./message-editor";
 import { Messages } from "./messages";
 import { MultimodalInput } from "./multimodal-input";
@@ -82,30 +83,10 @@ export function ChatShell() {
             selectedVisibilityType={visibilityType}
           />
 
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:rounded-tl-[12px] md:border-t md:border-l md:border-border/40">
-            <Messages
-              addToolApprovalResponse={addToolApprovalResponse}
-              chatId={chatId}
-              isArtifactVisible={isArtifactVisible}
-              isLoading={isLoading}
-              isReadonly={isReadonly}
-              messages={messages}
-              onEditMessage={(msg) => {
-                const text = msg.parts
-                  ?.filter((p) => p.type === "text")
-                  .map((p) => p.text)
-                  .join("");
-                setInput(text ?? "");
-                setEditingMessage(msg);
-              }}
-              regenerate={regenerate}
-              setMessages={setMessages}
-              status={status}
-              votes={votes}
-            />
-
-            <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl gap-2 border-t-0 bg-background px-2 pb-3 md:px-4 md:pb-4">
-              {!isReadonly && (
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:rounded-tl-[10px] md:border-t md:border-l md:border-border">
+            {(() => {
+              const hasConversation = messages.length > 0 || isLoading;
+              const composer = !isReadonly && (
                 <MultimodalInput
                   attachments={attachments}
                   chatId={chatId}
@@ -139,8 +120,46 @@ export function ChatShell() {
                   status={status}
                   stop={stop}
                 />
-              )}
-            </div>
+              );
+
+              if (!hasConversation) {
+                return (
+                  <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-7 px-3 pb-12 md:px-6 md:pb-16">
+                    <Greeting />
+                    <div className="w-full max-w-2xl">{composer}</div>
+                  </div>
+                );
+              }
+
+              return (
+                <>
+                  <Messages
+                    addToolApprovalResponse={addToolApprovalResponse}
+                    chatId={chatId}
+                    isArtifactVisible={isArtifactVisible}
+                    isLoading={isLoading}
+                    isReadonly={isReadonly}
+                    messages={messages}
+                    onEditMessage={(msg) => {
+                      const text = msg.parts
+                        ?.filter((p) => p.type === "text")
+                        .map((p) => p.text)
+                        .join("");
+                      setInput(text ?? "");
+                      setEditingMessage(msg);
+                    }}
+                    regenerate={regenerate}
+                    setMessages={setMessages}
+                    status={status}
+                    votes={votes}
+                  />
+
+                  <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl gap-2 border-t-0 bg-background px-2 pb-3 md:px-4 md:pb-4">
+                    {composer}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
 

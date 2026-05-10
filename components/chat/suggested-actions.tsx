@@ -1,12 +1,15 @@
 "use client";
 
 import type { UseChatHelpers } from "@ai-sdk/react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowUpRightIcon } from "lucide-react";
 import { memo } from "react";
 import { suggestions } from "@/lib/constants";
 import type { ChatMessage } from "@/lib/types";
-import { Suggestion } from "../ai-elements/suggestion";
+import { cn } from "@/lib/utils";
 import type { VisibilityType } from "./visibility-selector";
+
+const EASE_OUT_QUINT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 type SuggestedActionsProps = {
   chatId: string;
@@ -15,49 +18,54 @@ type SuggestedActionsProps = {
 };
 
 function PureSuggestedActions({ chatId, sendMessage }: SuggestedActionsProps) {
-  const suggestedActions = suggestions;
+  const prefersReducedMotion = useReducedMotion();
 
   return (
     <div
-      className="flex w-full gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible"
+      aria-label="Try one of these tasks"
+      className="grid w-full grid-cols-1 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2"
       data-testid="suggested-actions"
-      style={{
-        scrollbarWidth: "none",
-        WebkitOverflowScrolling: "touch",
-        msOverflowStyle: "none",
-      }}
+      role="list"
     >
-      {suggestedActions.map((suggestedAction, index) => (
-        <motion.div
+      {suggestions.map((suggestion, index) => (
+        <motion.button
           animate={{ opacity: 1, y: 0 }}
-          className="min-w-[200px] shrink-0 sm:min-w-0 sm:shrink"
-          exit={{ opacity: 0, y: 16 }}
-          initial={{ opacity: 0, y: 16 }}
-          key={suggestedAction}
-          transition={{
-            delay: 0.06 * index,
-            duration: 0.4,
-            ease: [0.22, 1, 0.36, 1],
+          aria-label={`Use suggestion: ${suggestion}`}
+          className={cn(
+            "group/suggestion relative flex items-start gap-3 bg-card px-3.5 py-3 text-left",
+            "text-[13px] leading-[1.5] text-muted-foreground",
+            "transition-colors duration-150",
+            "hover:bg-secondary hover:text-foreground",
+            "focus-visible:bg-secondary focus-visible:text-foreground focus-visible:outline-none"
+          )}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+          key={suggestion}
+          onClick={() => {
+            window.history.pushState(
+              {},
+              "",
+              `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/chat/${chatId}`
+            );
+            sendMessage({
+              role: "user",
+              parts: [{ type: "text", text: suggestion }],
+            });
           }}
+          role="listitem"
+          transition={{
+            delay: prefersReducedMotion ? 0 : 0.06 * index + 0.32,
+            duration: prefersReducedMotion ? 0 : 0.4,
+            ease: EASE_OUT_QUINT,
+          }}
+          type="button"
         >
-          <Suggestion
-            className="h-auto w-full whitespace-nowrap rounded-xl border border-border/50 bg-card/30 px-4 py-3 text-left text-[12px] leading-relaxed text-muted-foreground transition-all duration-200 sm:whitespace-normal sm:p-4 sm:text-[13px] hover:-translate-y-0.5 hover:bg-card/60 hover:text-foreground hover:shadow-[var(--shadow-card)]"
-            onClick={(suggestion) => {
-              window.history.pushState(
-                {},
-                "",
-                `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/chat/${chatId}`
-              );
-              sendMessage({
-                role: "user",
-                parts: [{ type: "text", text: suggestion }],
-              });
-            }}
-            suggestion={suggestedAction}
-          >
-            {suggestedAction}
-          </Suggestion>
-        </motion.div>
+          <span className="min-w-0 flex-1 text-balance">{suggestion}</span>
+          <ArrowUpRightIcon
+            aria-hidden="true"
+            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/40 transition-colors duration-150 group-hover/suggestion:text-foreground/70 group-focus-visible/suggestion:text-foreground/70"
+            strokeWidth={1.6}
+          />
+        </motion.button>
       ))}
     </div>
   );

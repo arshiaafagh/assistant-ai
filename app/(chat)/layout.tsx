@@ -44,7 +44,7 @@ async function SidebarShell({ children }: { children: React.ReactNode }) {
           theme="system"
           toastOptions={{
             className:
-              "!bg-card !text-foreground !border-border/50 !shadow-[var(--shadow-float)]",
+              "!bg-card !text-foreground !border !border-border !shadow-none !rounded-md",
           }}
         />
         <Suspense fallback={<div className="flex h-dvh" />}>
